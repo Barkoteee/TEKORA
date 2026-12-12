@@ -148,6 +148,8 @@ function getSupabaseConfig(): { url: string; serviceRoleKey: string } | null {
         lastSupabaseError = 'SUPABASE_URL appears to be a Supabase Dashboard URL instead of the Project API URL (https://<project-ref>.supabase.co).';
         return null;
       }
+    } else {
+      url = parsed.origin;
     }
   } catch {
     lastSupabaseError = 'SUPABASE_URL is not a valid URL.';
