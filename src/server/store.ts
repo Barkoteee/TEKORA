@@ -426,14 +426,15 @@ export async function ensureStoreLoaded(): Promise<DatabaseState> {
     return loadState();
   }
 
-  const isServerlessRefreshDue =
-    Boolean(process.env.VERCEL) &&
-    supabaseHydrated &&
-    writeInFlight === 0 &&
-    Date.now() - lastSupabaseSyncAt > 2000;
+  if (writeInFlight > 0) {
+    await writeQueue;
+  }
+
+  const isVercel = Boolean(process.env.VERCEL);
+  const isServerlessRefreshDue = isVercel && supabaseHydrated;
 
   const shouldRetrySupabase =
-    !supabaseHydrated && Date.now() - lastTableCheckAt > 4000;
+    !supabaseHydrated && (isVercel || Date.now() - lastTableCheckAt > 4000);
 
   if (supabaseHydrated && cachedState && !isServerlessRefreshDue) {
     return cachedState;
@@ -492,7 +493,7 @@ export function loadState(): DatabaseState {
 export function saveState(): Promise<void> {
   const state = loadState();
   writeInFlight += 1;
-  writeQueue = writeQueue
+  const currentWrite = writeQueue
     .then(async () => {
       try {
         const client = getSupabaseClient();
@@ -503,22 +504,32 @@ export function saveState(): Promise<void> {
           if (changedKeys.length > 0) {
             const ok = await upsertCollectionsToSupabase(client, state, changedKeys);
             if (!ok) {
+              if (process.env.VERCEL) {
+                throw new Error(lastSupabaseError || 'Supabase table tekora_collections is not initialized.');
+              }
               persistLocalSync(state);
             }
           }
           return;
         }
+        if (process.env.VERCEL) {
+          throw new Error(lastSupabaseError || 'Supabase persistence is not configured on Vercel.');
+        }
         persistLocalSync(state);
       } catch (err) {
         lastSupabaseError = err instanceof Error ? err.message : String(err);
         console.error('Failed to persist state:', err);
+        if (process.env.VERCEL) {
+          throw err;
+        }
         persistLocalSync(state);
       }
     })
     .finally(() => {
       writeInFlight = Math.max(0, writeInFlight - 1);
     });
-  return writeQueue;
+  writeQueue = currentWrite.catch(() => {});
+  return currentWrite;
 }
 
 export function generateId(prefix: string): string {

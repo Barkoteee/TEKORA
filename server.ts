@@ -27,7 +27,7 @@ import {
   reportPdfExists,
   saveReportPdfToDisk,
 } from './src/server/pdfReport.ts';
-import { addAuditLog, ensureStoreLoaded, generateId, initStore, loadState, queueOutboxEmail, saveState } from './src/server/store.ts';
+import { addAuditLog, ensureStoreLoaded, generateId, getStoreHealthStatus, initStore, loadState, queueOutboxEmail, saveState } from './src/server/store.ts';
 import { getPlanById } from './src/shared/plans.ts';
 import {
   Agency,
@@ -82,7 +82,7 @@ function isValidEmail(email: string): boolean {
 // ---------- PUBLIC ROUTES ----------
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'tekora-api' });
+  res.json({ ok: true, service: 'tekora-api', store: getStoreHealthStatus() });
 });
 
 app.get('/api/plans', (_req, res) => {
