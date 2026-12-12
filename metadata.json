@@ -1,0 +1,6 @@
+{
+  "name": "TEKORA",
+  "description": "Continuous website security monitoring software for web development agencies, freelancers, and businesses managing multiple websites.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,224 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-hero: 'Chakra Petch', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-pixel: 'DotGothic16', 'JetBrains Mono', monospace;
+    --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    color: #202124;
+    background-color: #FAFAF9;
+    scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.font-hero {
+  font-family: var(--font-hero);
+}
+
+.font-pixel {
+  font-family: var(--font-pixel);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+.bg-tekora-grid-dark {
+  background-color: #111215;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.bg-tekora-grid-light {
+  background-color: #FAFAF9;
+  background-image:
+    linear-gradient(to right, rgba(32, 33, 36, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(32, 33, 36, 0.04) 1px, transparent 1px);
+  background-size: 48px 48px;
+}
+
+.bg-tekora-hero-glow {
+  background-color: #0B0C0F;
+  background-image:
+    radial-gradient(ellipse 46% 58% at 68% 48%, rgba(244, 123, 32, 0.36) 0%, rgba(221, 100, 18, 0.14) 48%, transparent 78%),
+    radial-gradient(ellipse 48% 40% at 16% 12%, rgba(244, 123, 32, 0.18) 0%, rgba(221, 100, 18, 0.05) 55%, transparent 82%),
+    linear-gradient(180deg, #0D0E12 0%, #0B0C0F 72%, #111215 100%);
+}
+
+.bg-tekora-cta-glow {
+  background-color: #09090B;
+  background-image:
+    radial-gradient(ellipse 55% 85% at 88% 15%, rgba(244, 123, 32, 0.34) 0%, rgba(221, 100, 18, 0.12) 50%, transparent 100%),
+    radial-gradient(ellipse 40% 70% at 10% 85%, rgba(244, 123, 32, 0.18) 0%, transparent 100%);
+}
+
+.bg-tekora-footer-glow {
+  background-color: #09090B;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+    radial-gradient(ellipse 68% 105% at 50% 96%, rgba(244, 123, 32, 0.46) 0%, rgba(221, 100, 18, 0.2) 45%, rgba(9, 9, 11, 0) 76%);
+  background-size: 11px 11px, 100% 100%;
+}
+
+button, a, input, select, textarea {
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button:not(:disabled) {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 180ms;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.985);
+}
+
+button[class*="bg-[#F47B20]"]:not([class*="h-2"]):not([class*="h-1.5"]) {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 1px 3px rgba(221, 100, 18, 0.18);
+}
+
+.btn-tekora {
+  position: relative;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 22px rgba(244, 123, 32, 0.24);
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-tekora::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.26) 48%,
+    transparent 76%
+  );
+  transform: translateX(-130%) skewX(-18deg);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-tekora:hover {
+  transform: translateY(-1.5px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 14px 32px rgba(244, 123, 32, 0.36);
+}
+
+.btn-tekora:hover::after {
+  transform: translateX(130%) skewX(-18deg);
+}
+
+.btn-tekora:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.btn-tekora-subtle {
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-tekora-subtle:hover {
+  transform: translateY(-1.5px);
+  border-color: rgba(244, 123, 32, 0.5);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.btn-tekora-subtle:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.btn-tekora-light {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 190ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.btn-tekora-light::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(244, 123, 32, 0.16) 48%,
+    transparent 76%
+  );
+  transform: translateX(-130%) skewX(-18deg);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.btn-tekora-light:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(244, 123, 32, 0.26);
+}
+
+.btn-tekora-light:hover::after {
+  transform: translateX(130%) skewX(-18deg);
+}
+
+.btn-tekora-light:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.tekora-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+
+.tekora-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.tekora-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tekora-scroll::-webkit-scrollbar-thumb {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
