@@ -199,7 +199,7 @@ export function PublicLayout({ currentPath, navigate, children }: PublicLayoutPr
                     onClick={() => handleNav('/security-scan')}
                     className="w-full min-h-[44px] py-2.5 px-4 rounded-[10px] border border-white/15 bg-[#1B1D22] text-[#E5E7EB] text-sm font-medium cursor-pointer"
                   >
-                    One-Time Scan (4,500 ETB)
+                    One-Time Scan (From 4,500 ETB)
                   </button>
                 </div>
               </motion.div>

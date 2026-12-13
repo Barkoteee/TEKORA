@@ -1,11 +1,19 @@
 import fs from 'fs';
 import crypto from 'crypto';
 import {
+  DeepAuditKind,
+  DeepAuditRecord,
   Finding,
+  ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+  ONE_TIME_SCAN_PRICE_ETB,
+  OneTimeOrderWorkflowStatus,
   OneTimeScan,
+  OneTimeScanOrder,
+  OneTimeScanTier,
   ScanResult,
   SecurityReport,
 } from '../shared/types.ts';
+import { runDeepAuditAnalysis } from './deepAuditAnalyzer.ts';
 import {
   buildAvailabilityAndTlsSummaries,
   generateSecurityAssessmentPdfBuffer,
@@ -383,19 +391,43 @@ export function deleteStoredOneTimeScanPdf(pdfFileName?: string) {
 }
 
 // =========================================================================
-// ONE-TIME SCAN ORDER WORKFLOW (4,500 ETB · AUTHORIZATION · MANUAL PAYMENT)
+// ONE-TIME SCAN ORDER WORKFLOW (4,500 ETB EXTERNAL · 6,500 ETB DEEP AUDIT)
 // =========================================================================
-
-import {
-  ONE_TIME_SCAN_PRICE_ETB,
-  OneTimeOrderWorkflowStatus,
-  OneTimeScanOrder,
-} from '../shared/types.ts';
 
 const MANDATORY_AUTH_STATEMENT =
   'I confirm that I own this website or have explicit authorization from its owner to request this security assessment.';
 
+const VALID_DEEP_AUDIT_KINDS: DeepAuditKind[] = ['firestore_rules', 'supabase_rls', 'package_json'];
+const MAX_DEEP_AUDIT_CONTENT_CHARS = 200_000;
+
 const activeOrderScanJobs = new Set<string>();
+
+export function resolveOneTimeTierPricing(tier?: OneTimeScanTier): {
+  scanTier: OneTimeScanTier;
+  priceEtb: number;
+  label: string;
+} {
+  if (tier === 'deep_audit') {
+    return {
+      scanTier: 'deep_audit',
+      priceEtb: ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+      label: 'Full Deep Audit',
+    };
+  }
+  return {
+    scanTier: 'external',
+    priceEtb: ONE_TIME_SCAN_PRICE_ETB,
+    label: 'External Surface Scan',
+  };
+}
+
+export function sanitizeOneTimeOrderForClient(order: OneTimeScanOrder): OneTimeScanOrder {
+  if (!('pendingDeepAuditContent' in order) || order.pendingDeepAuditContent === undefined) {
+    return order;
+  }
+  const { pendingDeepAuditContent: _stripped, ...rest } = order;
+  return rest;
+}
 
 function generateOneTimeOrderRefCode(): string {
   const yr = new Date().getFullYear();
@@ -429,6 +461,9 @@ export function createOneTimeScanOrder(params: {
   contactEmail: string;
   websiteUrl: string;
   additionalInfo?: string;
+  scanTier?: OneTimeScanTier;
+  deepAuditKind?: DeepAuditKind;
+  deepAuditContent?: string;
   authorizationConfirmed: boolean;
   idempotencyKey?: string;
 }): { order: OneTimeScanOrder; deduplicated: boolean } {
@@ -453,6 +488,21 @@ export function createOneTimeScanOrder(params: {
   const hostname = parsedUrl.hostname.toLowerCase();
   const cleanIdem = typeof params.idempotencyKey === 'string' ? params.idempotencyKey.trim().slice(0, 80) : '';
 
+  const tierInfo = resolveOneTimeTierPricing(params.scanTier);
+  const deepAuditKind: DeepAuditKind | undefined =
+    tierInfo.scanTier === 'deep_audit'
+      ? params.deepAuditKind && VALID_DEEP_AUDIT_KINDS.includes(params.deepAuditKind)
+        ? params.deepAuditKind
+        : 'firestore_rules'
+      : undefined;
+  const trimmedDeepContent =
+    tierInfo.scanTier === 'deep_audit' && typeof params.deepAuditContent === 'string'
+      ? params.deepAuditContent.trim()
+      : '';
+  if (trimmedDeepContent.length > MAX_DEEP_AUDIT_CONTENT_CHARS) {
+    throw new Error('Attached deep audit file exceeds the 200 KB size limit.');
+  }
+
   const state = loadState();
 
   // Deduplication 1: Matching idempotency key for same agency
@@ -465,7 +515,7 @@ export function createOneTimeScanOrder(params: {
     }
   }
 
-  // Deduplication 2: Active/in-progress unpaid or running order for the same domain in this agency
+  // Deduplication 2: Active/in-progress unpaid or running order for the same domain & tier in this agency
   const activeStatuses: OneTimeOrderWorkflowStatus[] = [
     'Order received',
     'Awaiting payment',
@@ -478,6 +528,7 @@ export function createOneTimeScanOrder(params: {
     (o) =>
       o.agencyId === params.agencyId &&
       o.normalizedUrl === normalizedUrl &&
+      (o.scanTier || 'external') === tierInfo.scanTier &&
       activeStatuses.includes(o.workflowStatus)
   );
   if (existingActive) {
@@ -499,7 +550,11 @@ export function createOneTimeScanOrder(params: {
     normalizedUrl,
     hostname,
     additionalInfo: params.additionalInfo?.trim().slice(0, 1000) || undefined,
-    priceEtb: ONE_TIME_SCAN_PRICE_ETB,
+    scanTier: tierInfo.scanTier,
+    deepAuditKind,
+    deepAuditAttached: Boolean(trimmedDeepContent),
+    pendingDeepAuditContent: trimmedDeepContent || undefined,
+    priceEtb: tierInfo.priceEtb,
     authorizationConfirmed: true,
     authorizationStatement: MANDATORY_AUTH_STATEMENT,
     authorizationConfirmedAt: now,
@@ -523,14 +578,14 @@ export function createOneTimeScanOrder(params: {
     'Order received',
     params.userId,
     params.customerName,
-    `One-time security scan order created for ${hostname} (${ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB). Authorization confirmed.`
+    `${tierInfo.label} order created for ${hostname} (${tierInfo.priceEtb.toLocaleString()} ETB). Authorization confirmed.`
   );
   appendOrderHistory(
     order,
     'Awaiting payment',
     params.userId,
     params.customerName,
-    `Awaiting ${ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB one-time payment confirmation before scanning begins.`
+    `Awaiting ${tierInfo.priceEtb.toLocaleString()} ETB one-time payment confirmation before scanning begins.`
   );
 
   state.oneTimeScanOrders.unshift(order);
@@ -544,7 +599,7 @@ export function createOneTimeScanOrder(params: {
     actorName: params.customerName,
     action: 'one_time_order.created',
     target: `${order.referenceCode} (${normalizedUrl})`,
-    details: `One-time scan order placed for ${ONE_TIME_SCAN_PRICE_ETB} ETB. Authorization recorded for domain ${hostname}.`,
+    details: `${tierInfo.label} order placed for ${tierInfo.priceEtb} ETB. Authorization recorded for domain ${hostname}.`,
   });
 
   return { order, deduplicated: false };
@@ -609,6 +664,7 @@ export async function adminConfirmOneTimeOrderPayment(params: {
   adminUserId: string;
   adminName: string;
   adminNotes?: string;
+  waiveFee?: boolean;
 }): Promise<OneTimeScanOrder> {
   const state = loadState();
   const order = state.oneTimeScanOrders.find((o) => o.id === params.orderId);
@@ -626,6 +682,11 @@ export async function adminConfirmOneTimeOrderPayment(params: {
   }
 
   const now = new Date().toISOString();
+  const waived = params.waiveFee === true;
+  if (waived) {
+    order.priceEtb = 0;
+    order.feeWaived = true;
+  }
   order.paymentStatus = 'Payment confirmed';
   order.paymentConfirmedByUserId = params.adminUserId;
   order.paymentConfirmedByName = params.adminName;
@@ -646,16 +707,20 @@ export async function adminConfirmOneTimeOrderPayment(params: {
     'Payment confirmed',
     params.adminUserId,
     params.adminName,
-    `Payment of ${order.priceEtb.toLocaleString()} ETB confirmed by administrator (${params.adminName}). Ready to scan.`
+    waived
+      ? `Promotional fee waived (0 ETB) and approved by administrator (${params.adminName}). Ready to scan.`
+      : `Payment of ${order.priceEtb.toLocaleString()} ETB confirmed by administrator (${params.adminName}). Ready to scan.`
   );
 
   addAuditLog(state, {
     agencyId: order.agencyId,
     actorUserId: params.adminUserId,
     actorName: params.adminName,
-    action: 'admin.one_time_order_payment_confirmed',
+    action: waived ? 'admin.one_time_order_fee_waived' : 'admin.one_time_order_payment_confirmed',
     target: `${order.referenceCode} (${order.hostname})`,
-    details: `Confirmed ${order.priceEtb} ETB payment receipt.`,
+    details: waived
+      ? 'Promotional 0 ETB fee waiver confirmed by administrator.'
+      : `Confirmed ${order.priceEtb} ETB payment receipt.`,
   });
 
   await saveState();
@@ -712,6 +777,42 @@ export function buildPdfReportModelFromOrder(order: OneTimeScanOrder): {
   const completedAt = order.scanCompletedAt || order.updatedAt;
   const startedAt = order.scanStartedAt || order.createdAt;
   const posture = order.posture || 'Warning';
+  const tierInfo = resolveOneTimeTierPricing(order.scanTier);
+
+  const deepFindingsAsReportFindings: Finding[] = (order.deepAuditFindings || []).map((df) => ({
+    id: df.id,
+    agencyId: order.agencyId,
+    websiteId: order.id,
+    websiteName: order.businessName,
+    websiteUrl: order.normalizedUrl,
+    ruleKey: df.ruleKey,
+    category: 'public_exposure',
+    title: `[Deep Audit] ${df.title}`,
+    severity: df.severity,
+    status: 'Open',
+    confidence: 'High',
+    affectedResource: df.lineHint
+      ? `${order.deepAuditKind || 'config'} (${df.lineHint})`
+      : order.deepAuditKind || 'internal configuration',
+    detectionMethod: `TEKORA Deep Audit (${order.deepAuditKind || 'config'})`,
+    whatDetected: df.whyMatters,
+    whyMatters: df.whyMatters,
+    evidence: df.snippet || df.whyMatters,
+    remediation: df.remediation,
+    detectedAt: completedAt,
+    lastSeenAt: completedAt,
+    history: [],
+  }));
+
+  const combinedFindings = [...order.findings, ...deepFindingsAsReportFindings];
+  const combinedSummary = {
+    critical: combinedFindings.filter((f) => f.severity === 'Critical').length,
+    high: combinedFindings.filter((f) => f.severity === 'High').length,
+    medium: combinedFindings.filter((f) => f.severity === 'Medium').length,
+    low: combinedFindings.filter((f) => f.severity === 'Low').length,
+    informational: combinedFindings.filter((f) => f.severity === 'Informational').length,
+    scansInPeriod: Math.max(1, order.scanHistory.length),
+  };
 
   const syntheticScan: ScanResult = {
     id: order.id,
@@ -729,11 +830,14 @@ export function buildPdfReportModelFromOrder(order: OneTimeScanOrder): {
     categories: order.categories,
     changesDetected: [],
     snapshot: order.snapshot,
-    findingsCreated: order.findings.length,
+    findingsCreated: combinedFindings.length,
     findingsResolved: 0,
   };
 
   const { availabilitySummary, tlsSummary } = buildAvailabilityAndTlsSummaries(syntheticScan);
+  const priceLabel = order.feeWaived
+    ? 'Promotional Waived (0 ETB)'
+    : `${order.priceEtb.toLocaleString()} ETB`;
 
   const report: SecurityReport = {
     id: order.id,
@@ -742,7 +846,7 @@ export function buildPdfReportModelFromOrder(order: OneTimeScanOrder): {
     websiteName: order.businessName,
     websiteUrl: order.normalizedUrl,
     clientName: order.customerName,
-    businessType: `One-Time Website Security Scan (${order.priceEtb.toLocaleString()} ETB)`,
+    businessType: `${tierInfo.label} (${priceLabel})`,
     contactEmail: order.contactEmail,
     assessmentRef: order.referenceCode,
     scanId: order.id,
@@ -754,24 +858,33 @@ export function buildPdfReportModelFromOrder(order: OneTimeScanOrder): {
     periodStart: startedAt,
     periodEnd: completedAt,
     whiteLabel: false,
-    brandName: 'TEKORA One-Time Website Security Scan Report',
+    brandName:
+      tierInfo.scanTier === 'deep_audit'
+        ? 'TEKORA Full Deep Audit Security Report'
+        : 'TEKORA One-Time Website Security Scan Report',
     posture,
     executiveSummary:
       order.workflowStatus === 'Failed'
-        ? `TEKORA attempted an authorized one-time external security assessment of ${order.businessName} (${order.normalizedUrl}) under order ${order.referenceCode}, but the scan could not complete cleanly (${order.errorMessage || 'Network timeout or target blocked'}).`
-        : `TEKORA completed an authorized Professional One-Time Website Security Assessment of ${order.businessName} (${order.normalizedUrl}) under order reference ${order.referenceCode}. Observed overall posture is ${posture} with ${order.findings.length} open item(s) identified across HTTPS/TLS, HTTP security headers, technology exposure and version intelligence, DNS policies, public resource checks, and cookies.`,
-    scopeNotes: `Order ${order.referenceCode} (${order.priceEtb.toLocaleString()} ETB One-Time Scan). Domain ownership/authorization confirmed on ${new Date(
+        ? `TEKORA attempted an authorized ${tierInfo.label.toLowerCase()} of ${order.businessName} (${order.normalizedUrl}) under order ${order.referenceCode}, but the scan could not complete cleanly (${order.errorMessage || 'Network timeout or target blocked'}).`
+        : tierInfo.scanTier === 'deep_audit'
+        ? `TEKORA completed an authorized Full Deep Audit (External Surface Scan + Internal Configuration Audit) of ${order.businessName} (${order.normalizedUrl}) under order reference ${order.referenceCode}. Observed overall posture is ${posture} with ${combinedFindings.length} open item(s) across live web exposure and analyzed backend rules/dependencies.`
+        : `TEKORA completed an authorized Professional One-Time Website Security Assessment of ${order.businessName} (${order.normalizedUrl}) under order reference ${order.referenceCode}. Observed overall posture is ${posture} with ${combinedFindings.length} open item(s) identified across HTTPS/TLS, HTTP security headers, technology exposure and version intelligence, DNS policies, public resource checks, and cookies.`,
+    scopeNotes: `Order ${order.referenceCode} (${tierInfo.label} · ${priceLabel}). Domain ownership/authorization confirmed on ${new Date(
       order.authorizationConfirmedAt
     ).toLocaleString()} by ${order.customerName} (${order.contactEmail}) for target ${order.authorizationTargetDomain}.${
       order.additionalInfo ? ` Notes: ${order.additionalInfo}` : ''
     }`,
     methodology:
-      'Authorized non-intrusive external passive assessment inspecting HTTPS/TLS certificates, HTTP security headers, passive technology banners & conservative version advisory checks, DNS SPF/DMARC/CAA records, publicly exposed setup files, and response cookie flags.',
+      tierInfo.scanTier === 'deep_audit'
+        ? 'Authorized non-intrusive external passive assessment (TLS, HTTP headers, CORS, DNS, exposed backups & redacted public secrets) combined with static rule/dependency auditing (Firestore Security Rules, Supabase/PostgreSQL RLS policies, and OSV npm CVE matching).'
+        : 'Authorized non-intrusive external passive assessment inspecting HTTPS/TLS certificates, HTTP security headers, CORS headers, passive technology banners, DNS SPF/DMARC/CAA records, publicly exposed backups/secrets, and response cookie flags.',
     limitations:
-      'Important Limitations: This is an external passive website security assessment and not a full manual penetration test or guarantee that a website is completely secure. Authenticated areas, internal servers, and source code are outside the scope of this passive inspection.',
+      tierInfo.scanTier === 'deep_audit'
+        ? 'Important Limitations: Deep Audit evaluates live external exposure alongside user-provided security rules, SQL RLS policies, or package manifests without modifying production data. Interactive business logic exploitation outside provided files requires manual penetration testing.'
+        : 'Important Limitations: This is an external passive website security assessment and not a full manual penetration test or guarantee that a website is completely secure. Authenticated areas, internal servers, database rules, and source code are outside the scope of this passive inspection.',
     checkBreakdown: order.checkBreakdown,
-    summary: { ...order.summary, scansInPeriod: Math.max(1, order.scanHistory.length) },
-    findingsSnapshot: order.findings,
+    summary: combinedSummary,
+    findingsSnapshot: combinedFindings,
     scansSnapshot: [
       {
         id: order.id,
@@ -816,6 +929,124 @@ export async function getOrBuildOneTimeOrderPdf(order: OneTimeScanOrder): Promis
   return buffer;
 }
 
+export async function attachAndRunDeepAuditForOrder(params: {
+  orderId: string;
+  agencyId?: string;
+  actorUserId: string;
+  actorName: string;
+  deepAuditKind: DeepAuditKind;
+  content: string;
+}): Promise<OneTimeScanOrder> {
+  const state = loadState();
+  const order = state.oneTimeScanOrders.find((o) =>
+    params.agencyId
+      ? o.id === params.orderId && o.agencyId === params.agencyId
+      : o.id === params.orderId
+  );
+  if (!order) {
+    throw new Error('One-time scan order not found.');
+  }
+  if ((order.scanTier || 'external') !== 'deep_audit') {
+    throw new Error('Internal Deep Audit attachment applies only to Full Deep Audit orders.');
+  }
+  if (order.workflowStatus === 'Rejected') {
+    throw new Error('Rejected orders cannot accept Deep Audit inputs.');
+  }
+  if (!VALID_DEEP_AUDIT_KINDS.includes(params.deepAuditKind)) {
+    throw new Error('Unsupported deep audit target kind.');
+  }
+  const trimmed = params.content.trim();
+  if (trimmed.length < 10) {
+    throw new Error('Please provide your rules, RLS SQL policies, or package.json content.');
+  }
+  if (trimmed.length > MAX_DEEP_AUDIT_CONTENT_CHARS) {
+    throw new Error('Input exceeds the 200 KB limit.');
+  }
+
+  order.deepAuditKind = params.deepAuditKind;
+  order.deepAuditAttached = true;
+
+  // Before payment confirmation, hold only until admin confirms and launches the scan job
+  if (order.paymentStatus !== 'Payment confirmed') {
+    order.pendingDeepAuditContent = trimmed;
+    order.updatedAt = new Date().toISOString();
+    appendOrderHistory(
+      order,
+      order.workflowStatus,
+      params.actorUserId,
+      params.actorName,
+      `Attached ${params.deepAuditKind} input for Deep Audit execution upon payment confirmation.`
+    );
+    await saveState();
+    return order;
+  }
+
+  // Payment confirmed: run static/OSV analysis immediately and save sanitized findings + record
+  const analysis = await runDeepAuditAnalysis(params.deepAuditKind, trimmed);
+  const record: DeepAuditRecord = {
+    id: generateId('da'),
+    agencyId: order.agencyId,
+    createdByUserId: params.actorUserId,
+    createdByName: params.actorName,
+    kind: params.deepAuditKind,
+    targetLabel: `${order.businessName} (${order.referenceCode})`,
+    posture: analysis.posture,
+    summary: analysis.summary,
+    findings: analysis.findings,
+    passedNotes: analysis.passedNotes,
+    dependencyStats: analysis.dependencyStats,
+    createdAt: new Date().toISOString(),
+  };
+
+  state.deepAudits.unshift(record);
+  if (state.deepAudits.length > 500) {
+    state.deepAudits = state.deepAudits.slice(0, 500);
+  }
+
+  order.deepAuditRecordId = record.id;
+  order.deepAuditFindings = analysis.findings;
+  order.deepAuditPassedNotes = analysis.passedNotes;
+  order.deepAuditPosture = analysis.posture;
+  delete order.pendingDeepAuditContent;
+  order.updatedAt = new Date().toISOString();
+
+  if (order.posture === 'Critical' || analysis.posture === 'Critical') {
+    order.posture = 'Critical';
+  } else if (order.posture === 'Warning' || analysis.posture === 'Warning') {
+    order.posture = 'Warning';
+  }
+
+  if (order.workflowStatus === 'Report generated') {
+    const { report, syntheticScan } = buildPdfReportModelFromOrder(order);
+    const pdfBuffer = generateSecurityAssessmentPdfBuffer({
+      report,
+      request: null,
+      latestScan: syntheticScan,
+    });
+    order.pdfFileName = saveReportPdfToDisk(`otsord-${order.id}`, pdfBuffer);
+    order.templateVersion = REPORT_TEMPLATE_VERSION;
+  }
+
+  appendOrderHistory(
+    order,
+    order.workflowStatus,
+    params.actorUserId,
+    params.actorName,
+    `Completed ${params.deepAuditKind} Deep Audit analysis (${analysis.posture}, ${analysis.findings.length} finding(s)).`
+  );
+  addAuditLog(state, {
+    agencyId: order.agencyId,
+    actorUserId: params.actorUserId,
+    actorName: params.actorName,
+    action: 'one_time_order.deep_audit_analyzed',
+    target: `${order.referenceCode} (${order.hostname})`,
+    details: `Deep audit (${params.deepAuditKind}) finished: ${analysis.posture}, ${analysis.findings.length} finding(s).`,
+  });
+
+  await saveState();
+  return order;
+}
+
 export async function startOneTimeOrderScanJob(params: {
   orderId: string;
   adminUserId: string;
@@ -830,7 +1061,9 @@ export async function startOneTimeOrderScanJob(params: {
     throw new Error('Authorization confirmation is required before running a scan.');
   }
   if (order.paymentStatus !== 'Payment confirmed') {
-    throw new Error('Payment of 4,500 ETB must be confirmed before starting this scan.');
+    throw new Error(
+      `Payment (${order.priceEtb.toLocaleString()} ETB) must be confirmed before starting this scan.`
+    );
   }
   if (order.workflowStatus === 'Rejected') {
     throw new Error('Rejected orders cannot be scanned.');
@@ -897,6 +1130,41 @@ export async function startOneTimeOrderScanJob(params: {
       );
       await saveState();
 
+      // Run attached Deep Audit analysis if present for Full Deep Audit orders
+      if (
+        (order.scanTier || 'external') === 'deep_audit' &&
+        order.pendingDeepAuditContent &&
+        order.deepAuditKind
+      ) {
+        const analysis = await runDeepAuditAnalysis(
+          order.deepAuditKind,
+          order.pendingDeepAuditContent
+        );
+        const daRecord: DeepAuditRecord = {
+          id: generateId('da'),
+          agencyId: order.agencyId,
+          createdByUserId: order.userId,
+          createdByName: order.customerName,
+          kind: order.deepAuditKind,
+          targetLabel: `${order.businessName} (${order.referenceCode})`,
+          posture: analysis.posture,
+          summary: analysis.summary,
+          findings: analysis.findings,
+          passedNotes: analysis.passedNotes,
+          dependencyStats: analysis.dependencyStats,
+          createdAt: new Date().toISOString(),
+        };
+        state.deepAudits.unshift(daRecord);
+        if (state.deepAudits.length > 500) {
+          state.deepAudits = state.deepAudits.slice(0, 500);
+        }
+        order.deepAuditRecordId = daRecord.id;
+        order.deepAuditFindings = analysis.findings;
+        order.deepAuditPassedNotes = analysis.passedNotes;
+        order.deepAuditPosture = analysis.posture;
+        delete order.pendingDeepAuditContent;
+      }
+
       const completedAt = new Date().toISOString();
       const durationMs = Math.max(1, Date.now() - startedMs);
 
@@ -944,8 +1212,15 @@ export async function startOneTimeOrderScanJob(params: {
         }
       }
 
+      let overallPosture = engineOut.posture;
+      if (order.deepAuditPosture === 'Critical') {
+        overallPosture = 'Critical';
+      } else if (order.deepAuditPosture === 'Warning' && overallPosture === 'Healthy') {
+        overallPosture = 'Warning';
+      }
+
       order.errorMessage = engineOut.errorMessage;
-      order.posture = engineOut.posture;
+      order.posture = overallPosture;
       order.httpStatusCode = engineOut.httpStatusCode;
       order.resolvedIp = engineOut.resolvedIp;
       order.durationMs = durationMs;
@@ -967,8 +1242,8 @@ export async function startOneTimeOrderScanJob(params: {
         startedAt,
         completedAt,
         triggeredByName: params.adminName,
-        posture: engineOut.posture,
-        findingsCount: findings.length,
+        posture: overallPosture,
+        findingsCount: findings.length + (order.deepAuditFindings?.length || 0),
         durationMs,
       });
 
@@ -1005,7 +1280,7 @@ export async function startOneTimeOrderScanJob(params: {
           'Report generated',
           params.adminUserId,
           params.adminName,
-          `Completed scan (${engineOut.posture}, ${findings.length} finding(s)) and generated downloadable PDF report.`
+          `Completed scan (${overallPosture}, ${findings.length + (order.deepAuditFindings?.length || 0)} finding(s)) and generated downloadable PDF report.`
         );
         addAuditLog(state, {
           agencyId: order.agencyId,
@@ -1013,7 +1288,7 @@ export async function startOneTimeOrderScanJob(params: {
           actorName: params.adminName,
           action: 'admin.one_time_order_report_generated',
           target: `${order.referenceCode} (${order.normalizedUrl})`,
-          details: `Completed (${engineOut.posture}; ${findings.length} finding(s)). PDF ready.`,
+          details: `Completed (${overallPosture}; ${findings.length} external + ${order.deepAuditFindings?.length || 0} deep audit finding(s)). PDF ready.`,
         });
       }
 

@@ -475,7 +475,10 @@ export interface OneTimeScan {
   updatedAt: string;
 }
 
+export type OneTimeScanTier = 'external' | 'deep_audit';
+
 export const ONE_TIME_SCAN_PRICE_ETB = 4500;
+export const ONE_TIME_DEEP_AUDIT_PRICE_ETB = 6500;
 
 export type OneTimeOrderWorkflowStatus =
   | 'Order received'
@@ -516,7 +519,16 @@ export interface OneTimeScanOrder {
   normalizedUrl: string;
   hostname: string;
   additionalInfo?: string;
+  scanTier?: OneTimeScanTier;
+  deepAuditKind?: DeepAuditKind;
+  deepAuditAttached?: boolean;
+  pendingDeepAuditContent?: string;
+  deepAuditRecordId?: string;
+  deepAuditFindings?: DeepAuditFinding[];
+  deepAuditPassedNotes?: string[];
+  deepAuditPosture?: SecurityPosture;
   priceEtb: number;
+  feeWaived?: boolean;
   authorizationConfirmed: boolean;
   authorizationStatement: string;
   authorizationConfirmedAt: string;
@@ -573,5 +585,44 @@ export interface OneTimeScanOrder {
   }[];
   createdAt: string;
   updatedAt: string;
+}
+
+export type DeepAuditKind = 'firestore_rules' | 'supabase_rls' | 'package_json';
+
+export interface DeepAuditFinding {
+  id: string;
+  ruleKey: string;
+  title: string;
+  severity: Severity;
+  lineHint?: string;
+  snippet?: string;
+  whyMatters: string;
+  remediation: string;
+}
+
+export interface DeepAuditRecord {
+  id: string;
+  agencyId: string;
+  createdByUserId: string;
+  createdByName: string;
+  kind: DeepAuditKind;
+  targetLabel: string;
+  posture: SecurityPosture;
+  summary: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    informational: number;
+    passedChecks: number;
+  };
+  findings: DeepAuditFinding[];
+  passedNotes: string[];
+  dependencyStats?: {
+    totalChecked: number;
+    vulnerablePackages: number;
+    source: 'osv_live' | 'offline_fallback';
+  };
+  createdAt: string;
 }
 

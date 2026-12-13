@@ -209,6 +209,62 @@ const RULE_GUIDANCE: Record<string, Omit<PlainThreatGuidance, 'urgencyPlain'>> =
     whatToDo:
       'Ask your web developer to stop uploading public ".map" files to the live website when deploying updates (or keep them private inside an internal error-tracking tool).',
   },
+  cors_arbitrary_origin_credentials: {
+    plainTitle: 'Other websites may be allowed to read private logged-in user data',
+    whoShouldHelp: 'Your website or backend developer',
+    whatItMeans:
+      'Your server trusts any outside website address that asks for logged-in data. If a signed-in customer or admin visits a malicious link in another tab, that site could silently read their private account data.',
+    whatToDo:
+      'Ask your developer to lock down CORS (Access-Control-Allow-Origin) so only your own trusted website domains are allowed, instead of echoing back whatever website asks.',
+  },
+  insecure_http_form_action: {
+    plainTitle: 'A form on your locked website sends customer inputs over an unlocked link',
+    whoShouldHelp: 'Your website developer',
+    whatItMeans:
+      'Even though the webpage itself opens with the HTTPS security padlock, one of its forms sends submitted data to an old "http://" address without encryption.',
+    whatToDo:
+      'Ask your developer to update every form submission address ("action" URL) on the page to use "https://" so customer details always stay encrypted.',
+  },
+  public_phpinfo_exposed: {
+    plainTitle: 'A server diagnostics page showing internal settings is open to everyone',
+    whoShouldHelp: 'Your website developer or hosting administrator',
+    whatItMeans:
+      'A test file ("phpinfo.php") was left on the live website. It prints detailed server configuration, internal folder paths, and sometimes sensitive system settings for anyone who opens it.',
+    whatToDo:
+      'Ask your developer or hosting support to delete "phpinfo.php" from the public website folder immediately.',
+  },
+  public_api_docs_exposed: {
+    plainTitle: 'A full blueprint of your internal website API endpoints is public',
+    whoShouldHelp: 'Your backend or website developer',
+    whatItMeans:
+      'Your server publishes an OpenAPI/Swagger schema listing all internal routes, inputs, and admin endpoints, making it much easier for attackers to find sensitive functions.',
+    whatToDo:
+      'Ask your developer to require login or disable public Swagger/OpenAPI JSON documentation on your live production website.',
+  },
+  wordpress_user_enum_exposed: {
+    plainTitle: 'Your website openly lists author and administrator usernames',
+    whoShouldHelp: 'Your website developer or WordPress administrator',
+    whatItMeans:
+      'A built-in WordPress endpoint prints the login usernames of accounts that publish pages, giving attackers half of what they need for password-guessing attacks.',
+    whatToDo:
+      'Ask your WordPress developer to restrict "/wp-json/wp/v2/users" to signed-in users and ensure every administrator account uses a strong unique password and two-factor authentication.',
+  },
+  public_backup_archive_exposed: {
+    plainTitle: 'A full website backup or database file is downloadable by anyone',
+    whoShouldHelp: 'Your website developer and hosting provider immediately',
+    whatItMeans:
+      'This is an urgent data leak. A backup ZIP or SQL database file is sitting in the public website folder, meaning anyone on the internet could download customer records, passwords, and source files.',
+    whatToDo:
+      'Delete the backup or ".sql" file from the public website folder immediately, store backups offline or in private encrypted storage, and reset database and admin passwords right away.',
+  },
+  public_js_secret_exposed: {
+    plainTitle: 'A private server password or secret key was found inside public website code',
+    whoShouldHelp: 'Your website developer immediately',
+    whatItMeans:
+      'This is an urgent leak. A private backend key, database password, or admin token was placed inside public browser code where anyone viewing page source can copy it and take over backend access.',
+    whatToDo:
+      'Remove the private secret from frontend code immediately, keep private keys strictly on your backend server, and rotate/replace the exposed key right away.',
+  },
 };
 
 export function plainUrgencyLabel(sev: Severity): string {

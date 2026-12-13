@@ -10,14 +10,18 @@ import {
   RefreshCw,
   ScanSearch,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import { apiRequest, downloadAuthenticatedPdf } from '../../client/api.ts';
 import { getPlainThreatGuidance } from '../../shared/plainThreatGuidance.ts';
 import {
+  DeepAuditKind,
+  ONE_TIME_DEEP_AUDIT_PRICE_ETB,
   ONE_TIME_SCAN_PRICE_ETB,
   OneTimeScanOrder,
 } from '../../shared/types.ts';
 import { PostureIndicator, SeverityIndicator } from '../../components/TekoraBrand.tsx';
+import { PaymentAccountDetails } from '../../components/PaymentAccountDetails.tsx';
 
 interface OneTimeScansPageProps {
   navigate: (to: string) => void;
@@ -31,6 +35,9 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
   const [payRefInput, setPayRefInput] = useState('');
   const [payNoteInput, setPayNoteInput] = useState('');
   const [submittingPayRef, setSubmittingPayRef] = useState(false);
+  const [deepKind, setDeepKind] = useState<DeepAuditKind>('firestore_rules');
+  const [deepContent, setDeepContent] = useState('');
+  const [submittingDeep, setSubmittingDeep] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [showCategories, setShowCategories] = useState(false);
   const [error, setError] = useState('');
@@ -60,6 +67,10 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
     if (selected) {
       setPayRefInput(selected.paymentReference || '');
       setPayNoteInput(selected.paymentNote || '');
+      if (selected.deepAuditKind) {
+        setDeepKind(selected.deepAuditKind);
+      }
+      setDeepContent('');
     }
   }, [selected?.id]);
 
@@ -108,6 +119,53 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
     }
   };
 
+  const handleSubmitDeepAuditInput = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    setError('');
+    setNotice('');
+    setSubmittingDeep(true);
+    try {
+      const res = await apiRequest<{ order: OneTimeScanOrder }>(
+        `/api/one-time-orders/${selected.id}/deep-audit`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            deepAuditKind: deepKind,
+            content: deepContent,
+          }),
+        }
+      );
+      setOrders((prev) => prev.map((o) => (o.id === res.order.id ? res.order : o)));
+      setDeepContent('');
+      setNotice(
+        res.order.paymentStatus === 'Payment confirmed'
+          ? `Deep Audit analyzed (${res.order.deepAuditFindings?.length || 0} finding(s)) and PDF updated.`
+          : `Deep Audit input attached to ${res.order.referenceCode}. Analysis runs when your scan executes.`
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Unable to submit Deep Audit file.');
+    } finally {
+      setSubmittingDeep(false);
+    }
+  };
+
+  const handleDeepFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 180_000) {
+      setError('File exceeds 180 KB limit.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setError('');
+      setDeepContent(text);
+    } catch {
+      setError('Unable to read uploaded file.');
+    }
+  };
+
   const handleDownloadPdf = async (order: OneTimeScanOrder) => {
     setError('');
     setDownloadingId(order.id);
@@ -131,8 +189,9 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
             One-Time Security Scans
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-            Track your standalone {ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB website security
-            scan orders, payment confirmation status, findings, and PDF security reports.
+            Track your External Scan ({ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB) and Full Deep
+            Audit ({ONE_TIME_DEEP_AUDIT_PRICE_ETB.toLocaleString()} ETB) orders, payment status,
+            findings, and PDF reports.
           </p>
         </div>
 
@@ -150,7 +209,7 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
             onClick={() => navigate('/security-scan')}
             className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-xs font-semibold cursor-pointer"
           >
-            <span>Request New Scan (4,500 ETB)</span>
+            <span>Request New Scan (From {ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB)</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -177,8 +236,9 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
             No One-Time Security Scan Orders Yet
           </h2>
           <p className="text-xs text-[#9CA3AF] max-w-md mx-auto leading-relaxed">
-            Order a professional one-time website security assessment for 4,500 ETB per website
-            without changing or consuming your monthly monitoring subscription slots.
+            Order an External Surface Scan ({ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB) or
+            Full Deep Audit ({ONE_TIME_DEEP_AUDIT_PRICE_ETB.toLocaleString()} ETB) without changing
+            your monthly monitoring subscription slots.
           </p>
           <div className="pt-2">
             <button
@@ -186,7 +246,7 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
               onClick={() => navigate('/security-scan')}
               className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-xs font-semibold cursor-pointer"
             >
-              <span>Order One-Time Security Scan (4,500 ETB)</span>
+              <span>Order One-Time Security Scan</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -223,10 +283,13 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
                       {o.businessName}
                     </p>
                     <p className="text-xs font-mono text-[#8D929C] truncate">{o.normalizedUrl}</p>
-                    <div className="mt-2 flex items-center justify-between text-[11px] text-[#8D929C] tabular-nums">
-                      <span>{o.priceEtb.toLocaleString()} ETB</span>
-                      <span>{new Date(o.createdAt).toLocaleDateString()}</span>
-                    </div>
+                      <div className="mt-2 flex items-center justify-between text-[11px] text-[#8D929C] tabular-nums">
+                        <span>
+                          {o.scanTier === 'deep_audit' ? 'Deep Audit' : 'External'} ·{' '}
+                          {o.feeWaived ? '0 ETB (Waived)' : `${o.priceEtb.toLocaleString()} ETB`}
+                        </span>
+                        <span>{new Date(o.createdAt).toLocaleDateString()}</span>
+                      </div>
                   </div>
                 );
               })}
@@ -243,10 +306,18 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
                       {selected.referenceCode}
                     </span>
                     <span className="text-white/20">·</span>
+                    <span className="text-[#FFA756] font-medium">
+                      {selected.scanTier === 'deep_audit'
+                        ? 'Full Deep Audit'
+                        : 'External Surface Scan'}
+                    </span>
+                    <span className="text-white/20">·</span>
                     <span className="font-semibold text-white">{selected.workflowStatus}</span>
                     <span className="text-white/20">·</span>
                     <span className="text-[#8D929C] tabular-nums">
-                      {selected.priceEtb.toLocaleString()} ETB
+                      {selected.feeWaived
+                        ? '0 ETB (Promo Waived)'
+                        : `${selected.priceEtb.toLocaleString()} ETB`}
                     </span>
                   </div>
                   <h2 className="mt-1.5 font-display font-bold text-xl text-white">
@@ -311,13 +382,16 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
                   >
                     <div className="flex items-start gap-2.5">
                       <CreditCard className="w-4 h-4 text-[#FFA756] shrink-0 mt-0.5" />
-                      <div className="text-xs text-[#E5E7EB] leading-relaxed">
-                        <p className="font-semibold text-white">
+                      <div className="flex-1 min-w-0 space-y-2.5">
+                        <p className="text-xs font-semibold text-white">
                           Payment Pending — {selected.priceEtb.toLocaleString()} ETB One-Time
                         </p>
-                        <p className="text-[#D4D7DF] mt-0.5">
-                          Submit your bank transfer or Telebirr reference number for order{' '}
-                          <span className="font-mono font-semibold text-white">{selected.referenceCode}</span>.
+                        <PaymentAccountDetails
+                          amountEtb={selected.priceEtb}
+                          referenceCode={selected.referenceCode}
+                          tone="dark"
+                        />
+                        <p className="text-[11px] text-[#9CA3AF]">
                           Scanning will start once TEKORA confirms payment receipt.
                         </p>
                       </div>
@@ -393,6 +467,127 @@ export function OneTimeScansPage({ navigate }: OneTimeScansPageProps) {
                 <div className="p-3.5 rounded-[10px] bg-[#0E1015] border border-white/10 text-xs text-[#E5E7EB]">
                   <span className="font-semibold text-white">Administrator Note: </span>
                   {selected.adminNotes}
+                </div>
+              )}
+
+              {/* Full Deep Audit Submission & Findings Panel */}
+              {selected.scanTier === 'deep_audit' && selected.workflowStatus !== 'Rejected' && (
+                <div className="p-4 sm:p-5 rounded-[12px] bg-[#0E1015] border border-white/10 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="font-display font-semibold text-sm text-white">
+                        Full Deep Audit — Internal Rules &amp; Dependency Inspection
+                      </h3>
+                      <p className="text-[11px] text-[#9CA3AF] mt-0.5">
+                        {selected.deepAuditFindings
+                          ? `Completed (${selected.deepAuditKind || 'config'}) · ${selected.deepAuditFindings.length} finding(s)`
+                          : selected.deepAuditAttached
+                          ? `Input attached (${selected.deepAuditKind}) — ready to analyze when scan runs.`
+                          : 'Paste or upload your Firestore rules, Supabase RLS SQL, or package.json below.'}
+                      </p>
+                    </div>
+                    {selected.deepAuditPosture && (
+                      <PostureIndicator posture={selected.deepAuditPosture} />
+                    )}
+                  </div>
+
+                  {selected.deepAuditFindings && selected.deepAuditFindings.length > 0 && (
+                    <div className="space-y-2.5 pt-2 border-t border-white/10">
+                      {selected.deepAuditFindings.map((df) => (
+                        <div
+                          key={df.id}
+                          className="p-3.5 rounded-[10px] bg-[#13151B] border border-white/10 space-y-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <SeverityIndicator severity={df.severity} />
+                            {df.lineHint && (
+                              <span className="font-mono text-[11px] text-[#8D929C]">
+                                {df.lineHint}
+                              </span>
+                            )}
+                          </div>
+                          <p className="font-semibold text-white">{df.title}</p>
+                          <p className="text-[#D4D7DF]">{df.whyMatters}</p>
+                          <p className="text-[#9CA3AF]">
+                            <span className="text-[#FFA756] font-semibold">Fix: </span>
+                            {df.remediation}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {selected.deepAuditPassedNotes && selected.deepAuditPassedNotes.length > 0 && (
+                    <ul className="space-y-1 text-[11px] text-[#34D399]">
+                      {selected.deepAuditPassedNotes.map((note) => (
+                        <li key={note} className="flex items-center gap-1.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          <span>{note}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <form onSubmit={handleSubmitDeepAuditInput} className="space-y-3 pt-2 border-t border-white/10">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            { id: 'firestore_rules', label: 'Firestore Rules' },
+                            { id: 'supabase_rls', label: 'Supabase RLS' },
+                            { id: 'package_json', label: 'package.json' },
+                          ] as { id: DeepAuditKind; label: string }[]
+                        ).map((k) => (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => setDeepKind(k.id)}
+                            className={`px-2.5 py-1.5 rounded-[8px] border text-[11px] font-medium cursor-pointer ${
+                              deepKind === k.id
+                                ? 'bg-[#F47B20] border-[#F47B20] text-white'
+                                : 'bg-[#13151B] border-white/10 text-[#9CA3AF] hover:text-white'
+                            }`}
+                          >
+                            {k.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-white/15 bg-[#13151B] hover:border-white/30 text-[11px] text-[#E5E7EB] cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#FFA756]" />
+                        <span>Upload File</span>
+                        <input
+                          type="file"
+                          accept=".rules,.sql,.json,.txt"
+                          onChange={handleDeepFileSelect}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <textarea
+                      rows={3}
+                      required
+                      value={deepContent}
+                      onChange={(e) => setDeepContent(e.target.value)}
+                      placeholder="Paste Firestore rules, Supabase SQL policies, or package.json to run or refresh Deep Audit checks..."
+                      className="w-full px-3 py-2 rounded-[10px] border border-white/12 bg-[#0D0F14] text-xs font-mono text-white placeholder-[#6B7280] focus:outline-none focus:border-[#F47B20]"
+                    />
+
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        disabled={submittingDeep}
+                        className="px-4 py-2 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {submittingDeep
+                          ? 'Analyzing...'
+                          : selected.paymentStatus === 'Payment confirmed'
+                          ? 'Run Deep Audit & Update Report'
+                          : 'Attach Rules for Deep Audit'}
+                      </button>
+                    </div>
+                  </form>
                 </div>
               )}
 

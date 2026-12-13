@@ -35,6 +35,7 @@ import { AdminAssessmentsPage } from './pages/app/AdminAssessmentsPage.tsx';
 import { AdminOneTimeScansPage } from './pages/app/AdminOneTimeScansPage.tsx';
 import { AdminPackagesPage } from './pages/app/AdminPackagesPage.tsx';
 import { OneTimeScansPage } from './pages/app/OneTimeScansPage.tsx';
+import { DeepAuditPage } from './pages/app/DeepAuditPage.tsx';
 import {
   AdminContactsPage,
   AdminCustomersPage,
@@ -149,6 +150,9 @@ function TekoraRouter() {
     } else if (pathname === '/app/one-time-scans') {
       activeSection = 'one_time_scans';
       breadcrumb = 'One-Time Scans';
+    } else if (pathname === '/app/deep-audit') {
+      activeSection = 'deep_audit';
+      breadcrumb = 'Deep Audit';
     } else if (pathname.startsWith('/app/websites/')) {
       activeSection = 'website_detail';
       websiteDetailId = pathname.replace('/app/websites/', '').split('/')[0];
@@ -232,6 +236,7 @@ function TekoraRouter() {
               />
             )}
             {activeSection === 'one_time_scans' && <OneTimeScansPage navigate={navigate} />}
+            {activeSection === 'deep_audit' && <DeepAuditPage />}
             {activeSection === 'website_detail' && websiteDetailId && (
               <WebsiteDetailPage
                 websiteId={websiteDetailId}

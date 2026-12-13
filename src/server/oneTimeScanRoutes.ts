@@ -10,16 +10,25 @@ import { addAuditLog, loadState, saveState } from './store.ts';
 import {
   adminConfirmOneTimeOrderPayment,
   adminRejectOneTimeOrder,
+  attachAndRunDeepAuditForOrder,
   createOneTimeScanOrder,
   deleteStoredOneTimeScanPdf,
   getOrBuildOneTimeOrderPdf,
   getOrBuildOneTimeScanPdf,
   rescanStandaloneOneTimeScan,
   runStandaloneOneTimeScan,
+  sanitizeOneTimeOrderForClient,
   startOneTimeOrderScanJob,
   submitOneTimeOrderPaymentReference,
 } from './oneTimeScanService.ts';
-import { ONE_TIME_SCAN_PRICE_ETB, OneTimeScan, OneTimeScanOrder } from '../shared/types.ts';
+import {
+  DeepAuditKind,
+  ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+  ONE_TIME_SCAN_PRICE_ETB,
+  OneTimeScan,
+  OneTimeScanOrder,
+  OneTimeScanTier,
+} from '../shared/types.ts';
 
 function sendOneTimePdfDownload(res: Response, buffer: Buffer, scan: OneTimeScan) {
   const safeBase =
@@ -235,7 +244,7 @@ export function registerOneTimeScanRoutes(app: Express) {
     }
   );
 
-  // ---------- ONE-TIME SCAN ORDERS (4,500 ETB · AUTHORIZATION & MANUAL PAYMENT) ----------
+  // ---------- ONE-TIME SCAN ORDERS (4,500 ETB EXTERNAL · 6,500 ETB DEEP AUDIT) ----------
 
   function sendOneTimeOrderPdfDownload(res: Response, buffer: Buffer, order: OneTimeScanOrder) {
     const safeBase =
@@ -253,11 +262,24 @@ export function registerOneTimeScanRoutes(app: Express) {
     res.send(buffer);
   }
 
-  // Public service metadata (authoritative price & payment instructions summary)
+  // Public service metadata (authoritative dual-tier pricing & payment summary)
   app.get('/api/one-time-orders/pricing', (_req, res) => {
     res.json({
-      serviceName: 'Professional One-Time Website Security Scan & Report',
+      serviceName: 'TEKORA One-Time Security Assessments',
       priceEtb: ONE_TIME_SCAN_PRICE_ETB,
+      deepAuditPriceEtb: ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+      tiers: [
+        {
+          tier: 'external',
+          name: 'External Surface Scan',
+          priceEtb: ONE_TIME_SCAN_PRICE_ETB,
+        },
+        {
+          tier: 'deep_audit',
+          name: 'Full Deep Audit',
+          priceEtb: ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+        },
+      ],
       billingType: 'One-time payment',
     });
   });
@@ -265,8 +287,14 @@ export function registerOneTimeScanRoutes(app: Express) {
   // Customer: list only their workspace's one-time scan orders
   app.get('/api/one-time-orders', requireAuth, (req: AuthenticatedRequest, res) => {
     const state = loadState();
-    const orders = state.oneTimeScanOrders.filter((o) => o.agencyId === req.auth!.agency.id);
-    res.json({ orders, priceEtb: ONE_TIME_SCAN_PRICE_ETB });
+    const orders = state.oneTimeScanOrders
+      .filter((o) => o.agencyId === req.auth!.agency.id)
+      .map(sanitizeOneTimeOrderForClient);
+    res.json({
+      orders,
+      priceEtb: ONE_TIME_SCAN_PRICE_ETB,
+      deepAuditPriceEtb: ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+    });
   });
 
   // Customer: get a specific one-time scan order (strict cross-tenant check)
@@ -278,11 +306,11 @@ export function registerOneTimeScanRoutes(app: Express) {
     if (!order) {
       return res.status(404).json({ error: 'One-time scan order not found.' });
     }
-    res.json({ order });
+    res.json({ order: sanitizeOneTimeOrderForClient(order) });
   });
 
   // Customer: place order (requires auth, public URL, mandatory authorization confirmation)
-  // Server enforces 4,500 ETB price and creates order in "Awaiting payment" status.
+  // Server enforces authoritative pricing based on scanTier (4,500 ETB External or 6,500 ETB Full Deep Audit).
   app.post(
     '/api/one-time-orders',
     requireAuth,
@@ -295,9 +323,20 @@ export function registerOneTimeScanRoutes(app: Express) {
           businessName,
           contactEmail,
           additionalInfo,
+          scanTier,
+          deepAuditKind,
+          deepAuditContent,
           authorizationConfirmed,
           idempotencyKey,
         } = req.body || {};
+
+        const validTier: OneTimeScanTier = scanTier === 'deep_audit' ? 'deep_audit' : 'external';
+        const validDeepKind: DeepAuditKind | undefined =
+          deepAuditKind === 'firestore_rules' ||
+          deepAuditKind === 'supabase_rls' ||
+          deepAuditKind === 'package_json'
+            ? deepAuditKind
+            : undefined;
 
         const result = createOneTimeScanOrder({
           agencyId: agency.id,
@@ -308,18 +347,46 @@ export function registerOneTimeScanRoutes(app: Express) {
           contactEmail: String(contactEmail || user.email),
           websiteUrl: String(websiteUrl || ''),
           additionalInfo: typeof additionalInfo === 'string' ? additionalInfo : undefined,
+          scanTier: validTier,
+          deepAuditKind: validDeepKind,
+          deepAuditContent: typeof deepAuditContent === 'string' ? deepAuditContent : undefined,
           authorizationConfirmed: authorizationConfirmed === true,
           idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
         });
 
         await saveState();
         res.status(result.deduplicated ? 200 : 201).json({
-          order: result.order,
+          order: sanitizeOneTimeOrderForClient(result.order),
           deduplicated: result.deduplicated,
         });
       } catch (err: any) {
         res.status(400).json({
           error: err?.message || 'Unable to create one-time security scan order.',
+        });
+      }
+    }
+  );
+
+  // Customer: attach or run internal Deep Audit inputs for a Full Deep Audit order
+  app.post(
+    '/api/one-time-orders/:id/deep-audit',
+    requireAuth,
+    rateLimit('one_time_order_deep_audit', 20, 10 * 60 * 1000),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { deepAuditKind, content } = req.body || {};
+        const order = await attachAndRunDeepAuditForOrder({
+          orderId: req.params.id,
+          agencyId: req.auth!.agency.id,
+          actorUserId: req.auth!.user.id,
+          actorName: req.auth!.user.name,
+          deepAuditKind: String(deepAuditKind || 'firestore_rules') as DeepAuditKind,
+          content: String(content || ''),
+        });
+        res.json({ order: sanitizeOneTimeOrderForClient(order) });
+      } catch (err: any) {
+        res.status(400).json({
+          error: err?.message || 'Unable to attach Deep Audit input.',
         });
       }
     }
@@ -341,7 +408,7 @@ export function registerOneTimeScanRoutes(app: Express) {
           paymentReference: String(paymentReference || ''),
           paymentNote: typeof paymentNote === 'string' ? paymentNote : undefined,
         });
-        res.json({ order });
+        res.json({ order: sanitizeOneTimeOrderForClient(order) });
       } catch (err: any) {
         res.status(400).json({
           error: err?.message || 'Unable to record payment reference.',
@@ -381,7 +448,11 @@ export function registerOneTimeScanRoutes(app: Express) {
     requirePlatformAdmin,
     (_req: AuthenticatedRequest, res) => {
       const state = loadState();
-      res.json({ orders: state.oneTimeScanOrders, priceEtb: ONE_TIME_SCAN_PRICE_ETB });
+      res.json({
+        orders: state.oneTimeScanOrders.map(sanitizeOneTimeOrderForClient),
+        priceEtb: ONE_TIME_SCAN_PRICE_ETB,
+        deepAuditPriceEtb: ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+      });
     }
   );
 
@@ -391,16 +462,39 @@ export function registerOneTimeScanRoutes(app: Express) {
     requirePlatformAdmin,
     async (req: AuthenticatedRequest, res) => {
       try {
-        const { adminNotes } = req.body || {};
+        const { adminNotes, waiveFee } = req.body || {};
         const order = await adminConfirmOneTimeOrderPayment({
           orderId: req.params.id,
           adminUserId: req.auth!.user.id,
           adminName: req.auth!.user.name,
           adminNotes: typeof adminNotes === 'string' ? adminNotes : undefined,
+          waiveFee: waiveFee === true,
         });
-        res.json({ order });
+        res.json({ order: sanitizeOneTimeOrderForClient(order) });
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Unable to confirm payment.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/admin/one-time-orders/:id/deep-audit',
+    requireAuth,
+    requirePlatformAdmin,
+    rateLimit('admin_one_time_order_deep_audit', 30, 10 * 60 * 1000),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const { deepAuditKind, content } = req.body || {};
+        const order = await attachAndRunDeepAuditForOrder({
+          orderId: req.params.id,
+          actorUserId: req.auth!.user.id,
+          actorName: req.auth!.user.name,
+          deepAuditKind: String(deepAuditKind || 'firestore_rules') as DeepAuditKind,
+          content: String(content || ''),
+        });
+        res.json({ order: sanitizeOneTimeOrderForClient(order) });
+      } catch (err: any) {
+        res.status(400).json({ error: err?.message || 'Unable to run Deep Audit on order.' });
       }
     }
   );
@@ -418,7 +512,7 @@ export function registerOneTimeScanRoutes(app: Express) {
           adminName: req.auth!.user.name,
           reason: String(reason || ''),
         });
-        res.json({ order });
+        res.json({ order: sanitizeOneTimeOrderForClient(order) });
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Unable to reject order.' });
       }
@@ -437,7 +531,7 @@ export function registerOneTimeScanRoutes(app: Express) {
           adminUserId: req.auth!.user.id,
           adminName: req.auth!.user.name,
         });
-        res.status(202).json({ order });
+        res.status(202).json({ order: sanitizeOneTimeOrderForClient(order) });
       } catch (err: any) {
         res.status(400).json({ error: err?.message || 'Unable to start security scan.' });
       }
@@ -466,7 +560,7 @@ export function registerOneTimeScanRoutes(app: Express) {
         details: 'Updated administrator review note.',
       });
       await saveState();
-      res.json({ order });
+      res.json({ order: sanitizeOneTimeOrderForClient(order) });
     }
   );
 

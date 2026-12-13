@@ -1,0 +1,723 @@
+%PDF-1.3
+%ºß¬à
+3 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 4 0 R
+>>
+endobj
+4 0 obj
+<<
+/Length 6613
+>>
+stream
+0.200025 w
+0 G
+0.96 0.48 0.13 rg
+0. 841.8899999999999864 595.2799999999999727 -8. re
+f
+BT
+/F2 17 Tf
+19.5499999999999972 TL
+0.125 0.129 0.141 rg
+44. 793.8899999999999864 Td
+(TEKORA Security Intelligence) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.467 g
+351.2099999999999227 793.8899999999999864 Td
+(Website Security Assessment & Posture Report) Tj
+ET
+0.92 G
+44. 775.8899999999999864 m
+551.2799999999999727 775.8899999999999864 l
+S
+BT
+/F2 15 Tf
+17.25 TL
+0.125 0.129 0.141 rg
+44. 753.8899999999999864 Td
+(Tikur Pay) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.314 g
+44. 737.8899999999999864 Td
+(Target Website URL: https://tikurpays.et) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.314 g
+44. 724.8899999999999864 Td
+(Client Contact: Tikur Pay) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.314 g
+44. 711.8899999999999864 Td
+(Assessment Window: 11/13/2026 – 12/13/2026) Tj
+ET
+BT
+/F1 9.5 Tf
+10.9249999999999989 TL
+0.314 g
+44. 698.8899999999999864 Td
+(Generated: 12/13/2026, 1:54:46 PM by TEKORA Administrator · Report ID: rpt_8961444e4fabff5e) Tj
+ET
+0.98 0.98 0.98 rg
+0.92 G
+50. 678.8899999999999864 m
+545.2799999999999727 678.8899999999999864 l
+548.5937084989847108 678.8899999999999864 551.2799999999999727 676.2037084989847244 551.2799999999999727 672.8899999999999864 c
+551.2799999999999727 620.8899999999999864 l
+551.2799999999999727 617.5762915010152483 547.9662915010152346 614.8899999999999864 545.2799999999999727 614.8899999999999864 c
+50. 614.8899999999999864 l
+46.6862915010152406 614.8899999999999864 44. 618.2037084989847244 44. 620.8899999999999864 c
+44. 672.8899999999999864 l
+44. 676.2037084989847244 47.3137084989847594 678.8899999999999864 50. 678.8899999999999864 c
+h
+B
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.467 g
+56. 658.8899999999999864 Td
+(POSTURE) Tj
+ET
+BT
+/F2 13 Tf
+14.9499999999999993 TL
+0.125 0.129 0.141 rg
+56. 635.8899999999999864 Td
+(Warning) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.467 g
+157.4559999999999889 658.8899999999999864 Td
+(CRITICAL) Tj
+ET
+BT
+/F2 13 Tf
+14.9499999999999993 TL
+0.125 0.129 0.141 rg
+157.4559999999999889 635.8899999999999864 Td
+(0) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.467 g
+258.9119999999999777 658.8899999999999864 Td
+(HIGH) Tj
+ET
+BT
+/F2 13 Tf
+14.9499999999999993 TL
+0.125 0.129 0.141 rg
+258.9119999999999777 635.8899999999999864 Td
+(0) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.467 g
+360.3679999999999382 658.8899999999999864 Td
+(MED / LOW) Tj
+ET
+BT
+/F2 13 Tf
+14.9499999999999993 TL
+0.125 0.129 0.141 rg
+360.3679999999999382 635.8899999999999864 Td
+(4) Tj
+ET
+BT
+/F1 8 Tf
+9.1999999999999993 TL
+0.467 g
+461.8239999999999554 658.8899999999999864 Td
+(SCANS) Tj
+ET
+BT
+/F2 13 Tf
+14.9499999999999993 TL
+0.125 0.129 0.141 rg
+461.8239999999999554 635.8899999999999864 Td
+(2) Tj
+ET
+BT
+/F2 12 Tf
+13.7999999999999989 TL
+0.125 0.129 0.141 rg
+44. 596.8899999999999864 Td
+(Detailed Findings \(4\)) Tj
+ET
+0.92 G
+44. 580.8899999999999864 m
+551.2799999999999727 580.8899999999999864 l
+S
+BT
+/F2 10.5 Tf
+12.0749999999999993 TL
+0.125 0.129 0.141 rg
+44. 565.8899999999999864 Td
+([Medium · Open] Cookie "GAESA" missing Secure, HttpOnly, SameSite security attribute\(s\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 548.8899999999999864 Td
+(In Simple Terms: Websites use small browser notes called cookies to remember visitors or keep people logged in. This cookie is) Tj
+T* (missing safety locks that stop sneaky page scripts or unsecured connections from reading or misusing it.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 520.8899999999999864 Td
+(What You Should Do: Ask your web developer to update the "gaesa" cookie settings so it can only travel over HTTPS \(Secure\),) Tj
+T* (cannot be read by page scripts \(HttpOnly\), and stays protected against fake outside requests \(SameSite\). \(Best handled by:) Tj
+T* (Your website developer · Timing: Fix within 30 days\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 480.8899999999999864 Td
+(Affected Resource: https://tikurpays.et/ \(Cookie: GAESA\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 464.8899999999999864 Td
+(Detection Method: HTTP Set-Cookie Header Inspection) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 448.8899999999999864 Td
+(Observed Timestamp: 12/13/2026, 1:53:22 PM) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 432.8899999999999864 Td
+(Technical Details: The server set cookie "GAESA" without Secure, HttpOnly, SameSite flags.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 416.8899999999999864 Td
+(Evidence: Set-Cookie name "GAESA" lacked [Secure, HttpOnly, SameSite] attributes.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 400.8899999999999864 Td
+(Technical Fix for Your Developer: Update your Set-Cookie configuration for "GAESA" to include Secure; HttpOnly;) Tj
+T* (SameSite=Lax \(or Strict\).) Tj
+ET
+0.92 G
+44. 366.8899999999999864 m
+551.2799999999999727 366.8899999999999864 l
+S
+BT
+/F2 10.5 Tf
+12.0749999999999993 TL
+0.125 0.129 0.141 rg
+44. 351.8899999999999864 Td
+([Medium · Open] Missing DNS DMARC record) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 334.8899999999999864 Td
+(In Simple Terms: If scammers send fraudulent emails using your company domain name, email providers like Gmail or Outlook) Tj
+T* (do not have clear instructions from you to block or flag those fakes.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 306.8899999999999864 Td
+(What You Should Do: Ask your domain or email administrator to publish a DMARC record on your domain—start in monitoring) Tj
+T* (or quarantine mode once your official email senders are listed, and add an address to receive summary reports. \(Best handled) Tj
+T* (by: Your email / IT administrator or domain provider · Timing: Fix within 30 days\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 266.8899999999999864 Td
+(Affected Resource: _dmarc.tikurpays.et) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 250.8899999999999864 Td
+(Detection Method: Passive DNS TXT Lookup \(_dmarc\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 234.8899999999999864 Td
+(Observed Timestamp: 12/13/2026, 1:53:22 PM) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 218.8899999999999864 Td
+(Technical Details: No DMARC TXT record was found at _dmarc for this domain.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 202.8899999999999864 Td
+(Evidence: DNS TXT query for _dmarc.tikurpays.et returned no record.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 186.8899999999999864 Td
+(Technical Fix for Your Developer: Add a TXT record at _dmarc.yourdomain.com starting with v=DMARC1; p=quarantine;) Tj
+T* (rua=mailto:security@yourdomain.com) Tj
+ET
+endstream
+endobj
+5 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 6 0 R
+>>
+endobj
+6 0 obj
+<<
+/Length 5050
+>>
+stream
+0.200025 w
+0.92 G
+0.92 G
+44. 793.8899999999999864 m
+551.2799999999999727 793.8899999999999864 l
+S
+BT
+/F2 10.5 Tf
+12.0749999999999993 TL
+0.125 0.129 0.141 rg
+44. 778.8899999999999864 Td
+([Low · Open] Content-Security-Policy allows 'unsafe-inline' scripts) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 761.8899999999999864 Td
+(In Simple Terms: Your website has a script safety rule turned on, but it allows any inline script to run directly inside the page.) Tj
+T* (That weakens the protection if harmful code is ever slipped into a page.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 733.8899999999999864 Td
+(What You Should Do: Share this note with your web developer and ask them to tighten the Content Security Policy when they) Tj
+T* (next update the site by replacing broad inline permissions with safer approved script rules. \(Best handled by: Your website) Tj
+T* (developer · Timing: Clean up during your next regular site update\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 693.8899999999999864 Td
+(Affected Resource: https://tikurpays.et/) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 677.8899999999999864 Td
+(Detection Method: Passive HTTP Response Header Analysis) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 661.8899999999999864 Td
+(Observed Timestamp: 12/13/2026, 1:53:22 PM) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 645.8899999999999864 Td
+(Technical Details: The site sets a Content-Security-Policy, but includes 'unsafe-inline' in script directives.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 629.8899999999999864 Td
+(Evidence: content-security-policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com) Tj
+T* (https://*.cloudflarecaptcha.com https://apis.google.com https://accounts.google.com https://*.googleapis.com) Tj
+T* (https://*.gstatic.com https://*.firebaseapp.com; style-src 'self' 'un) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 589.8899999999999864 Td
+(Technical Fix for Your Developer: Replace 'unsafe-inline' with cryptographic nonces or hashes for inline scripts.) Tj
+ET
+0.92 G
+44. 567.8899999999999864 m
+551.2799999999999727 567.8899999999999864 l
+S
+BT
+/F2 10.5 Tf
+12.0749999999999993 TL
+0.125 0.129 0.141 rg
+44. 552.8899999999999864 Td
+([Low · Open] HTTP does not automatically redirect to HTTPS) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 535.8899999999999864 Td
+(In Simple Terms: If someone types your website address without "https://" first, the site answers over an unlocked connection) Tj
+T* (instead of automatically sending them to the private, locked version. Information sent on that first page load is less protected.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 507.8899999999999864 Td
+(What You Should Do: Ask your developer or hosting support to set up an automatic redirect so anyone visiting the unlocked) Tj
+T* (address \(HTTP\) is immediately sent to the secure padlock address \(HTTPS\). \(Best handled by: Your website developer or) Tj
+T* (hosting provider · Timing: Clean up during your next regular site update\)) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 467.8899999999999864 Td
+(Affected Resource: http://tikurpays.et/) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 451.8899999999999864 Td
+(Detection Method: HTTP Port 80 Redirect Probe) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 435.8899999999999864 Td
+(Observed Timestamp: 12/13/2026, 1:53:22 PM) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 419.8899999999999864 Td
+(Technical Details: Requests over unencrypted HTTP did not return an immediate redirect to HTTPS.) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 403.8899999999999864 Td
+(Evidence: HTTP port 80 responded 200 without HTTPS redirect) Tj
+ET
+BT
+/F1 9 Tf
+10.3499999999999996 TL
+0.275 g
+44. 387.8899999999999864 Td
+(Technical Fix for Your Developer: Configure a permanent 301 redirect from port 80 \(HTTP\) to port 443 \(HTTPS\).) Tj
+ET
+BT
+/F2 12 Tf
+13.7999999999999989 TL
+0.125 0.129 0.141 rg
+44. 355.8899999999999864 Td
+(Assessment & Monitoring Scans \(2\)) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.216 g
+44. 339.8899999999999864 Td
+(12/13/2026, 1:53:27 PM  |  Status: completed  |  Posture: Warning  |  HTTP: 200  |  2350ms) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.216 g
+44. 325.8899999999999864 Td
+(12/13/2026, 1:53:20 PM  |  Status: completed  |  Posture: Warning  |  HTTP: 200  |  2597ms) Tj
+ET
+0.92 G
+44. 297.8899999999999864 m
+551.2799999999999727 297.8899999999999864 l
+S
+BT
+/F2 9 Tf
+10.3499999999999996 TL
+0.314 g
+44. 282.8899999999999864 Td
+(Limitations & Coverage Disclaimer) Tj
+ET
+BT
+/F1 8.5 Tf
+9.7749999999999986 TL
+0.467 g
+44. 270.8899999999999864 Td
+(Coverage Notice: This report summarizes authorized passive external security observations \(TLS, HTTP security headers, DNS) Tj
+T* (records, cookie attributes, and publicly accessible endpoints\). Absence of findings does not constitute a penetration test or guarantee) Tj
+T* (complete application security.) Tj
+ET
+endstream
+endobj
+1 0 obj
+<</Type /Pages
+/Kids [3 0 R 5 0 R ]
+/Count 2
+>>
+endobj
+7 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+8 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+9 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+10 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+11 0 obj
+<<
+/Type /Font
+/BaseFont /Courier
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+12 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+13 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+14 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+15 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Roman
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+16 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Italic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+18 0 obj
+<<
+/Type /Font
+/BaseFont /Times-BoldItalic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+19 0 obj
+<<
+/Type /Font
+/BaseFont /ZapfDingbats
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+20 0 obj
+<<
+/Type /Font
+/BaseFont /Symbol
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+2 0 obj
+<<
+/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]
+/Font <<
+/F1 7 0 R
+/F2 8 0 R
+/F3 9 0 R
+/F4 10 0 R
+/F5 11 0 R
+/F6 12 0 R
+/F7 13 0 R
+/F8 14 0 R
+/F9 15 0 R
+/F10 16 0 R
+/F11 17 0 R
+/F12 18 0 R
+/F13 19 0 R
+/F14 20 0 R
+>>
+/XObject <<
+>>
+>>
+endobj
+21 0 obj
+<<
+/Producer (jsPDF 4.2.1)
+/CreationDate (D:20261213135512+03'00')
+>>
+endobj
+22 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/OpenAction [3 0 R /FitH null]
+/PageLayout /OneColumn
+>>
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000012056 00000 n 
+0000013881 00000 n 
+0000000015 00000 n 
+0000000152 00000 n 
+0000006817 00000 n 
+0000006954 00000 n 
+0000012119 00000 n 
+0000012244 00000 n 
+0000012374 00000 n 
+0000012507 00000 n 
+0000012645 00000 n 
+0000012769 00000 n 
+0000012898 00000 n 
+0000013030 00000 n 
+0000013166 00000 n 
+0000013294 00000 n 
+0000013421 00000 n 
+0000013550 00000 n 
+0000013683 00000 n 
+0000013785 00000 n 
+0000014131 00000 n 
+0000014217 00000 n 
+trailer
+<<
+/Size 23
+/Root 22 0 R
+/Info 21 0 R
+/ID [ <FDAA09445EB055D1F2CE50DDC82B9B87> <FDAA09445EB055D1F2CE50DDC82B9B87> ]
+>>
+startxref
+14321
+%%EOF

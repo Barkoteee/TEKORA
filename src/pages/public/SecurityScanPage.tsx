@@ -10,10 +10,18 @@ import {
   Lock,
   RefreshCw,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../../client/AuthContext.tsx';
 import { apiRequest, downloadAuthenticatedPdf } from '../../client/api.ts';
-import { ONE_TIME_SCAN_PRICE_ETB, OneTimeScanOrder } from '../../shared/types.ts';
+import {
+  DeepAuditKind,
+  ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+  ONE_TIME_SCAN_PRICE_ETB,
+  OneTimeScanOrder,
+  OneTimeScanTier,
+} from '../../shared/types.ts';
+import { PaymentAccountDetails } from '../../components/PaymentAccountDetails.tsx';
 
 interface SecurityScanPageProps {
   navigate: (to: string) => void;
@@ -21,6 +29,9 @@ interface SecurityScanPageProps {
 
 interface DraftOrderState {
   step: 1 | 2 | 3 | 4 | 5;
+  scanTier: OneTimeScanTier;
+  deepAuditKind: DeepAuditKind;
+  deepAuditContent: string;
   websiteUrl: string;
   businessName: string;
   contactEmail: string;
@@ -32,6 +43,28 @@ interface DraftOrderState {
 
 const DRAFT_STORAGE_KEY = 'tekora_onetime_order_draft_v1';
 
+function readTierFromLocation(): OneTimeScanTier | null {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const tier = params.get('tier');
+    if (tier === 'deep_audit') return 'deep_audit';
+    if (tier === 'external') return 'external';
+  } catch {
+    // ignore URL parse error
+  }
+  return null;
+}
+
+function getTierPriceEtb(tier: OneTimeScanTier): number {
+  return tier === 'deep_audit' ? ONE_TIME_DEEP_AUDIT_PRICE_ETB : ONE_TIME_SCAN_PRICE_ETB;
+}
+
+function getTierTitle(tier: OneTimeScanTier): string {
+  return tier === 'deep_audit'
+    ? 'Full Deep Audit (External + Rules & CVEs)'
+    : 'External Surface Website Security Scan';
+}
+
 function makeClientIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -40,6 +73,7 @@ function makeClientIdempotencyKey(): string {
 }
 
 function loadDraft(): DraftOrderState {
+  const urlTier = readTierFromLocation();
   try {
     const raw = sessionStorage.getItem(DRAFT_STORAGE_KEY);
     if (raw) {
@@ -48,8 +82,19 @@ function loadDraft(): DraftOrderState {
         parsed.step && [1, 2, 3, 4, 5].includes(parsed.step)
           ? (parsed.step as 1 | 2 | 3 | 4 | 5)
           : 1;
+      const savedTier: OneTimeScanTier =
+        parsed.scanTier === 'deep_audit' ? 'deep_audit' : 'external';
+      const resolvedTier: OneTimeScanTier =
+        !parsed.createdOrderId && urlTier ? urlTier : savedTier;
+      const resolvedKind: DeepAuditKind =
+        parsed.deepAuditKind === 'supabase_rls' || parsed.deepAuditKind === 'package_json'
+          ? parsed.deepAuditKind
+          : 'firestore_rules';
       return {
         step: rawStep === 5 && !parsed.createdOrderId ? 1 : rawStep,
+        scanTier: resolvedTier,
+        deepAuditKind: resolvedKind,
+        deepAuditContent: typeof parsed.deepAuditContent === 'string' ? parsed.deepAuditContent : '',
         websiteUrl: parsed.websiteUrl || '',
         businessName: parsed.businessName || '',
         contactEmail: parsed.contactEmail || '',
@@ -64,6 +109,9 @@ function loadDraft(): DraftOrderState {
   }
   return {
     step: 1,
+    scanTier: urlTier || 'external',
+    deepAuditKind: 'firestore_rules',
+    deepAuditContent: '',
     websiteUrl: '',
     businessName: '',
     contactEmail: '',
@@ -109,14 +157,19 @@ const SUPPORTED_CHECKS = [
     title: 'Known vulnerability intelligence where supported',
     desc: 'When exact server or CMS versions appear in passive public banners, matches them conservatively against tracked outdated/CVE advisories.',
   },
+  {
+    num: '08',
+    title: 'Deep Audit: Security rules & dependencies (6,500 ETB)',
+    desc: 'Inspects Firestore security rules, Supabase PostgreSQL RLS policies, and package.json npm advisories to stop privilege escalation and data leaks.',
+  },
 ];
 
 const DELIVERABLES = [
   'Security assessment summary.',
   'Findings classified by severity.',
-  'Technical evidence.',
+  'Technical evidence & plain-English fixes.',
   'Potential business impact.',
-  'Recommended fixes.',
+  'Deep Audit rules & CVE check (6,500 ETB tier).',
   'Professional PDF report.',
 ];
 
@@ -139,10 +192,14 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
-  // Persist draft across login/register redirects
+  // Persist draft across login/register redirects (avoid exceeding storage if huge paste)
   useEffect(() => {
     try {
-      sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      const toStore: DraftOrderState =
+        draft.deepAuditContent.length > 100_000
+          ? { ...draft, deepAuditContent: draft.deepAuditContent.slice(0, 100_000) }
+          : draft;
+      sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(toStore));
     } catch {
       // ignore storage errors
     }
@@ -174,6 +231,9 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
         if (prev.step === 5) {
           return {
             step: 1,
+            scanTier: readTierFromLocation() || prev.scanTier || 'external',
+            deepAuditKind: 'firestore_rules',
+            deepAuditContent: '',
             websiteUrl: '',
             businessName: '',
             contactEmail: '',
@@ -316,17 +376,28 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
             businessName: draft.businessName,
             contactEmail: draft.contactEmail,
             additionalInfo: draft.additionalInfo,
+            scanTier: draft.scanTier,
+            deepAuditKind: draft.scanTier === 'deep_audit' ? draft.deepAuditKind : undefined,
+            deepAuditContent:
+              draft.scanTier === 'deep_audit' && draft.deepAuditContent.trim()
+                ? draft.deepAuditContent.trim()
+                : undefined,
             authorizationConfirmed: draft.authorizationConfirmed,
             idempotencyKey: draft.idempotencyKey,
           }),
         }
       );
       setActiveOrder(res.order);
-      setDraft((prev) => ({ ...prev, createdOrderId: res.order.id, step: 4 }));
+      setDraft((prev) => ({
+        ...prev,
+        createdOrderId: res.order.id,
+        scanTier: res.order.scanTier || prev.scanTier,
+        step: 4,
+      }));
       setNotice(
         res.deduplicated
           ? `Resumed active order ${res.order.referenceCode}. Complete payment confirmation below.`
-          : `Order ${res.order.referenceCode} created for ${ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB. Follow payment instructions below.`
+          : `Order ${res.order.referenceCode} created for ${res.order.priceEtb.toLocaleString()} ETB. Follow payment instructions below.`
       );
     } catch (err: any) {
       setError(err?.message || 'Unable to submit one-time scan order.');
@@ -355,7 +426,7 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
       setActiveOrder(res.order);
       setDraft((prev) => ({ ...prev, step: 5 }));
       setNotice(
-        'Payment reference recorded. Once a TEKORA administrator verifies receipt of 4,500 ETB, your scan will begin.'
+        `Payment reference recorded. Once a TEKORA administrator verifies receipt of ${res.order.priceEtb.toLocaleString()} ETB, your scan will begin.`
       );
     } catch (err: any) {
       setError(err?.message || 'Unable to submit payment reference.');
@@ -395,9 +466,12 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
     }
   };
 
-  const startFreshDraft = () => {
+  const startFreshDraft = (tierOverride?: OneTimeScanTier) => {
     const fresh: DraftOrderState = {
       step: 1,
+      scanTier: tierOverride || draft.scanTier || 'external',
+      deepAuditKind: 'firestore_rules',
+      deepAuditContent: '',
       websiteUrl: '',
       businessName: '',
       contactEmail: user?.email || '',
@@ -413,11 +487,30 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
     setDraft(fresh);
   };
 
+  const handleDeepFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 180_000) {
+      setError('Uploaded file is too large (max 180 KB).');
+      return;
+    }
+    try {
+      const text = await file.text();
+      setError('');
+      setDraft((prev) => ({ ...prev, deepAuditContent: text }));
+    } catch {
+      setError('Unable to read uploaded file.');
+    }
+  };
+
+  const selectedTier: OneTimeScanTier = activeOrder?.scanTier || draft.scanTier;
+  const selectedPriceEtb = activeOrder ? activeOrder.priceEtb : getTierPriceEtb(selectedTier);
+
   const stepLabels = [
-    { num: 1, label: 'Website Info' },
+    { num: 1, label: 'Website & Package' },
     { num: 2, label: 'Authorization' },
     { num: 3, label: 'Account Sign-In' },
-    { num: 4, label: '4,500 ETB Payment' },
+    { num: 4, label: `${selectedPriceEtb.toLocaleString()} ETB Payment` },
     { num: 5, label: 'Scan & Report' },
   ];
 
@@ -438,11 +531,48 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
               practical recommendations.
             </p>
 
-            <div className="mt-5 sm:mt-7 inline-flex items-baseline gap-2.5 sm:gap-3 px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-[10px] bg-white/6 border border-white/12">
-              <span className="font-display font-bold text-xl sm:text-2xl md:text-3xl text-white tabular-nums">
-                4,500 ETB
-              </span>
-              <span className="text-xs sm:text-sm text-[#D1D5DB]">— One-time payment</span>
+            <div className="mt-5 sm:mt-7 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!activeOrder) {
+                    setDraft((prev) => ({ ...prev, scanTier: 'external' }));
+                  }
+                  scrollToOrderForm();
+                }}
+                className={`text-left px-4 py-3 rounded-[10px] border transition-colors cursor-pointer ${
+                  selectedTier === 'external'
+                    ? 'bg-[#F47B20]/18 border-[#F47B20] text-white'
+                    : 'bg-white/5 border-white/15 text-[#D1D5DB] hover:border-white/30'
+                }`}
+              >
+                <span className="block text-[11px] font-mono text-[#FFA756]">External Scan</span>
+                <span className="font-display font-bold text-xl sm:text-2xl text-white tabular-nums">
+                  {ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  if (!activeOrder) {
+                    setDraft((prev) => ({ ...prev, scanTier: 'deep_audit' }));
+                  }
+                  scrollToOrderForm();
+                }}
+                className={`text-left px-4 py-3 rounded-[10px] border transition-colors cursor-pointer ${
+                  selectedTier === 'deep_audit'
+                    ? 'bg-[#F47B20]/18 border-[#F47B20] text-white'
+                    : 'bg-white/5 border-white/15 text-[#D1D5DB] hover:border-white/30'
+                }`}
+              >
+                <span className="block text-[11px] font-mono text-[#FFA756]">
+                  Full Deep Audit (External + Rules &amp; CVEs)
+                </span>
+                <span className="font-display font-bold text-xl sm:text-2xl text-white tabular-nums">
+                  {ONE_TIME_DEEP_AUDIT_PRICE_ETB.toLocaleString()} ETB
+                </span>
+              </button>
             </div>
 
             <div className="mt-6 sm:mt-8 flex flex-wrap items-center gap-3 sm:gap-4">
@@ -451,7 +581,7 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                 onClick={scrollToOrderForm}
                 className="group btn-tekora inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-3 sm:px-6 sm:py-3.5 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-sm font-semibold cursor-pointer whitespace-nowrap shadow-[0_12px_32px_rgba(244,123,32,0.25)]"
               >
-                <span>Get Started</span>
+                <span>Get Started ({selectedPriceEtb.toLocaleString()} ETB)</span>
                 <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
               </button>
               <a
@@ -481,8 +611,8 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
               ))}
             </ul>
             <div className="pt-3.5 sm:pt-4 border-t border-white/10 text-xs text-[#9CA3AF] leading-relaxed">
-              No monthly subscription required. Pay once per website assessment and access your PDF
-              security report inside your TEKORA workspace.
+              No monthly subscription required. Choose URL-only External Scan or Full Deep Audit
+              (with Firestore/Supabase rules &amp; CVE inspection) per assessment.
             </div>
           </div>
         </div>
@@ -499,9 +629,11 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
               </h2>
             </div>
             <div className="text-left sm:text-right">
-              <p className="text-xs text-[#777777]">Assessment Fee</p>
+              <p className="text-xs text-[#777777]">
+                {selectedTier === 'deep_audit' ? 'Full Deep Audit Fee' : 'External Scan Fee'}
+              </p>
               <p className="font-display font-bold text-base sm:text-lg text-[#202124] tabular-nums">
-                4,500 ETB (One-time)
+                {selectedPriceEtb.toLocaleString()} ETB (One-time)
               </p>
             </div>
           </div>
@@ -561,16 +693,66 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
           )}
 
           <div className="bg-[#FAFAF9] border border-[#EAEAEA] rounded-[14px] p-4 sm:p-6 md:p-8">
-            {/* STEP 1: Website Info */}
+            {/* STEP 1: Website Info & Package */}
             {draft.step === 1 && (
               <form onSubmit={handleStep1Next} className="space-y-5">
                 <div>
                   <h3 className="font-display font-bold text-lg text-[#202124]">
-                    Step 1 — Website &amp; Business Information
+                    Step 1 — Assessment Package &amp; Website Info
                   </h3>
                   <p className="mt-1 text-xs text-[#777777]">
-                    Provide the website URL you want assessed and where TEKORA should contact you.
+                    Choose between an External Surface Scan or Full Deep Audit, then enter your
+                    target domain and contact email.
                   </p>
+                </div>
+
+                {/* Package Tier Selection */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, scanTier: 'external' })}
+                    className={`text-left p-4 rounded-[12px] border transition-colors cursor-pointer ${
+                      draft.scanTier === 'external'
+                        ? 'bg-white border-[#F47B20] ring-1 ring-[#F47B20]'
+                        : 'bg-white border-[#EAEAEA] hover:border-[#D4D7DF]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-sm text-[#202124]">
+                        External Surface Scan
+                      </span>
+                      <span className="font-display font-bold text-base text-[#DD6412] tabular-nums whitespace-nowrap">
+                        {ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-[#555555] leading-relaxed">
+                      URL only — checks HTTPS/TLS, HTTP headers, CORS, DNS, exposed backups &amp;
+                      leaked secrets, plus full PDF report.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDraft({ ...draft, scanTier: 'deep_audit' })}
+                    className={`text-left p-4 rounded-[12px] border transition-colors cursor-pointer ${
+                      draft.scanTier === 'deep_audit'
+                        ? 'bg-white border-[#F47B20] ring-1 ring-[#F47B20]'
+                        : 'bg-white border-[#EAEAEA] hover:border-[#D4D7DF]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-sm text-[#202124]">
+                        Full Deep Audit
+                      </span>
+                      <span className="font-display font-bold text-base text-[#DD6412] tabular-nums whitespace-nowrap">
+                        {ONE_TIME_DEEP_AUDIT_PRICE_ETB.toLocaleString()} ETB
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-xs text-[#555555] leading-relaxed">
+                      Everything in External Scan plus internal Firestore/Supabase rules,
+                      privilege-escalation checks &amp; package.json CVE audit.
+                    </p>
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -616,6 +798,69 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                     className="w-full px-3.5 py-2.5 rounded-[10px] border border-[#EAEAEA] bg-white text-sm focus:outline-none focus:border-[#F47B20]"
                   />
                 </div>
+
+                {draft.scanTier === 'deep_audit' && (
+                  <div className="p-4 rounded-[12px] bg-white border border-[#F4C49C] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[#202124]">
+                          Internal Rules or Dependency File (Optional now)
+                        </p>
+                        <p className="text-[11px] text-[#777777]">
+                          Paste or upload your rules/package.json now, or share it inside your
+                          workspace after payment confirmation.
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] border border-[#EAEAEA] bg-[#FAFAF9] hover:border-[#F47B20] text-xs font-medium text-[#202124] cursor-pointer">
+                        <Upload className="w-3.5 h-3.5 text-[#DD6412]" />
+                        <span>Upload File</span>
+                        <input
+                          type="file"
+                          accept=".rules,.sql,.json,.txt"
+                          onChange={handleDeepFileUpload}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'firestore_rules', label: 'Firestore Rules' },
+                          { id: 'supabase_rls', label: 'Supabase RLS SQL' },
+                          { id: 'package_json', label: 'package.json' },
+                        ] as { id: DeepAuditKind; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setDraft({ ...draft, deepAuditKind: opt.id })}
+                          className={`px-2.5 py-2 rounded-[8px] border text-xs font-medium cursor-pointer transition-colors ${
+                            draft.deepAuditKind === opt.id
+                              ? 'bg-[#111215] border-[#111215] text-white'
+                              : 'bg-[#FAFAF9] border-[#EAEAEA] text-[#555555] hover:text-[#202124]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <textarea
+                      rows={4}
+                      value={draft.deepAuditContent}
+                      onChange={(e) => setDraft({ ...draft, deepAuditContent: e.target.value })}
+                      placeholder={
+                        draft.deepAuditKind === 'firestore_rules'
+                          ? 'rules_version = "2"; service cloud.firestore { ... } (optional)'
+                          : draft.deepAuditKind === 'supabase_rls'
+                          ? 'ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY; ... (optional)'
+                          : '{"name": "your-app", "dependencies": { ... }} (optional)'
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-[10px] border border-[#EAEAEA] bg-[#FAFAF9] text-xs font-mono focus:outline-none focus:border-[#F47B20]"
+                    />
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-medium text-[#202124] mb-1.5">
@@ -741,12 +986,17 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                           Already have a TEKORA account?
                         </h4>
                         <p className="mt-1 text-xs text-[#777777]">
-                          Sign in and return directly here to complete your 4,500 ETB order.
+                          Sign in and return directly here to complete your{' '}
+                          {selectedPriceEtb.toLocaleString()} ETB order.
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => navigate('/login?redirect=/security-scan')}
+                        onClick={() =>
+                          navigate(
+                            `/login?redirect=${encodeURIComponent(`/security-scan?tier=${draft.scanTier}`)}`
+                          )
+                        }
                         className="w-full py-2.5 px-4 rounded-[10px] bg-[#111215] hover:bg-[#23252A] text-white text-xs font-semibold cursor-pointer"
                       >
                         Sign In to Continue
@@ -765,7 +1015,11 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                       </div>
                       <button
                         type="button"
-                        onClick={() => navigate('/register?redirect=/security-scan')}
+                        onClick={() =>
+                          navigate(
+                            `/register?redirect=${encodeURIComponent(`/security-scan?tier=${draft.scanTier}`)}`
+                          )
+                        }
                         className="w-full py-2.5 px-4 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-xs font-semibold cursor-pointer"
                       >
                         Create Account to Continue
@@ -786,12 +1040,13 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
               </div>
             )}
 
-            {/* STEP 4: Create Order & Payment (4,500 ETB) */}
+            {/* STEP 4: Create Order & Payment */}
             {draft.step === 4 && (
               <div className="space-y-6">
                 <div>
                   <h3 className="font-display font-bold text-lg text-[#202124]">
-                    Step 4 — Confirm Order &amp; Complete Payment (4,500 ETB)
+                    Step 4 — Confirm Order &amp; Complete Payment (
+                    {selectedPriceEtb.toLocaleString()} ETB)
                   </h3>
                   <p className="mt-1 text-xs text-[#777777]">
                     Review your details, place your one-time scan order, and submit your payment
@@ -805,13 +1060,13 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                     <div>
                       <p className="text-xs text-[#777777]">Service</p>
                       <p className="font-display font-bold text-sm text-[#202124]">
-                        Professional One-Time Website Security Scan &amp; Report
+                        {getTierTitle(selectedTier)}
                       </p>
                     </div>
                     <div className="text-right">
                       <p className="text-xs text-[#777777]">One-time fee</p>
                       <p className="font-display font-bold text-xl text-[#DD6412] tabular-nums">
-                        4,500 ETB
+                        {selectedPriceEtb.toLocaleString()} ETB
                       </p>
                     </div>
                   </div>
@@ -856,7 +1111,7 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                       <span>
                         {busy === 'create'
                           ? 'Creating Order...'
-                          : 'Place Order & View Payment Details (4,500 ETB)'}
+                          : `Place Order & View Payment Details (${selectedPriceEtb.toLocaleString()} ETB)`}
                       </span>
                     </button>
                   </div>
@@ -876,13 +1131,15 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                       </span>
                     </div>
 
-                    <div className="p-4 rounded-[10px] bg-[#FFF8F2] border border-[#F4C49C]/70 text-xs text-[#202124] space-y-1.5 leading-relaxed">
+                    <div className="p-4 rounded-[10px] bg-[#FFF8F2] border border-[#F4C49C]/70 text-xs text-[#202124] space-y-2.5 leading-relaxed">
                       <p className="font-semibold">Bank Transfer / Telebirr Settlement Instructions</p>
-                      <p>
-                        Transfer <span className="font-semibold">4,500 ETB</span> referencing order{' '}
-                        <span className="font-mono font-semibold">{activeOrder.referenceCode}</span>
-                        , then submit your bank or Telebirr transaction reference below. Scanning
-                        begins immediately after TEKORA administrator payment confirmation.
+                      <PaymentAccountDetails
+                        amountEtb={activeOrder.priceEtb}
+                        referenceCode={activeOrder.referenceCode}
+                        tone="light"
+                      />
+                      <p className="text-[11px] text-[#555555]">
+                        Scanning begins immediately after TEKORA administrator payment confirmation.
                       </p>
                     </div>
 
@@ -954,11 +1211,13 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                       No active scan order is loaded in this session.
                     </p>
                     <p className="text-xs text-[#777777]">
-                      Start a new 4,500 ETB website security scan request below.
+                      Start a new External Scan ({ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB) or
+                      Full Deep Audit ({ONE_TIME_DEEP_AUDIT_PRICE_ETB.toLocaleString()} ETB) request
+                      below.
                     </p>
                     <button
                       type="button"
-                      onClick={startFreshDraft}
+                      onClick={() => startFreshDraft()}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-xs font-semibold cursor-pointer"
                     >
                       <span>Open Website Scan Form (Step 1)</span>
@@ -973,7 +1232,10 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#EAEAEA]">
                   <div>
                     <span className="text-xs font-mono font-semibold text-[#DD6412]">
-                      {activeOrder.referenceCode}
+                      {activeOrder.referenceCode} ·{' '}
+                      {activeOrder.scanTier === 'deep_audit'
+                        ? 'Full Deep Audit'
+                        : 'External Surface Scan'}
                     </span>
                     <h3 className="mt-1 font-display font-bold text-lg text-[#202124]">
                       Current Status: {activeOrder.workflowStatus}
@@ -1059,7 +1321,7 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                         <p className="font-semibold text-[#202124]">
                           {activeOrder.paymentReference
                             ? `Transfer reference "${activeOrder.paymentReference}" submitted.`
-                            : 'Waiting for 4,500 ETB payment submission & confirmation.'}
+                            : `Waiting for ${activeOrder.priceEtb.toLocaleString()} ETB payment submission & confirmation.`}
                         </p>
                         <p className="text-[#777777] mt-0.5">
                           An administrator confirms payment receipt before executing your website
@@ -1080,7 +1342,7 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                 <div className="flex flex-wrap items-center justify-between gap-4 pt-2">
                   <button
                     type="button"
-                    onClick={startFreshDraft}
+                    onClick={() => startFreshDraft()}
                     className="text-xs font-medium text-[#555555] hover:text-[#202124] cursor-pointer"
                   >
                     Order Another Website Scan
@@ -1109,12 +1371,14 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
               What we assess
             </h2>
             <p className="mt-2.5 sm:mt-3 text-sm text-[#555555] leading-relaxed">
-              Every check performed during the 4,500 ETB one-time scan inspects live, verifiable
-              external evidence without modifying your website.
+              Every External Scan ({ONE_TIME_SCAN_PRICE_ETB.toLocaleString()} ETB) inspects live,
+              verifiable surface evidence without modifying your site. Full Deep Audit (
+              {ONE_TIME_DEEP_AUDIT_PRICE_ETB.toLocaleString()} ETB) adds internal rules and
+              dependency CVE checks.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
             {SUPPORTED_CHECKS.map((chk) => (
               <div
                 key={chk.num}
@@ -1160,13 +1424,14 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
               <h2>Important limitations</h2>
             </div>
             <p className="text-sm text-[#D1D5DB] leading-relaxed">
-              This service is an external website security assessment, not a full penetration test or
-              a guarantee that a website is completely secure.
+              This service is an external website security assessment (and optional Deep Audit of
+              submitted rule/manifest files), not a full manual penetration test or guarantee that a
+              website is completely secure.
             </p>
             <p className="text-xs text-[#9CA3AF] leading-relaxed">
-              TEKORA inspects publicly reachable HTTPS, headers, DNS records, exposed setup files,
-              cookies, and observable technology banners under your confirmed authorization. It does
-              not perform authenticated testing, brute-force attacks, or source-code auditing.
+              TEKORA inspects publicly reachable HTTPS, headers, CORS, DNS records, exposed backups
+              and public keys, cookies, and optional security rules or dependencies under your
+              confirmed authorization. It does not perform destructive or intrusive exploitation.
             </p>
             <div className="pt-3 border-t border-white/10">
               <button
@@ -1174,7 +1439,7 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                 onClick={scrollToOrderForm}
                 className="w-full min-h-[44px] py-3 px-5 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-sm font-semibold cursor-pointer"
               >
-                Start Your 4,500 ETB Scan Order
+                Start Your {selectedPriceEtb.toLocaleString()} ETB Order
               </button>
             </div>
           </div>

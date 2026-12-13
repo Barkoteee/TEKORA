@@ -8,11 +8,13 @@ import {
   ScanSearch,
   Search,
   ShieldCheck,
+  Upload,
   XCircle,
 } from 'lucide-react';
 import { apiRequest, downloadAuthenticatedPdf } from '../../client/api.ts';
 import { getPlainThreatGuidance } from '../../shared/plainThreatGuidance.ts';
 import {
+  DeepAuditKind,
   OneTimeOrderWorkflowStatus,
   OneTimeScanOrder,
 } from '../../shared/types.ts';
@@ -37,8 +39,10 @@ export function AdminOneTimeScansPage() {
   const [adminNotes, setAdminNotes] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
+  const [deepKind, setDeepKind] = useState<DeepAuditKind>('firestore_rules');
+  const [deepContent, setDeepContent] = useState('');
   const [busyAction, setBusyAction] = useState<
-    'confirm' | 'start' | 'reject' | 'notes' | 'pdf' | null
+    'confirm' | 'waive' | 'start' | 'reject' | 'notes' | 'pdf' | 'deep_audit' | null
   >(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -113,6 +117,10 @@ export function AdminOneTimeScansPage() {
       setAdminNotes(selected.adminNotes || '');
       setShowRejectBox(false);
       setRejectReason('');
+      if (selected.deepAuditKind) {
+        setDeepKind(selected.deepAuditKind);
+      }
+      setDeepContent('');
     }
   }, [selected?.id]);
 
@@ -120,25 +128,53 @@ export function AdminOneTimeScansPage() {
     setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
   };
 
-  const handleConfirmPayment = async () => {
+  const handleConfirmPayment = async (waiveFee = false) => {
     if (!selected) return;
     setError('');
     setNotice('');
-    setBusyAction('confirm');
+    setBusyAction(waiveFee ? 'waive' : 'confirm');
     try {
       const res = await apiRequest<{ order: OneTimeScanOrder }>(
         `/api/admin/one-time-orders/${selected.id}/confirm-payment`,
         {
           method: 'POST',
-          body: JSON.stringify({ adminNotes }),
+          body: JSON.stringify({ adminNotes, waiveFee }),
         }
       );
       updateOrderInState(res.order);
       setNotice(
-        `Confirmed ${res.order.priceEtb.toLocaleString()} ETB payment for ${res.order.referenceCode}. Ready to launch security scan.`
+        waiveFee
+          ? `Promotional 0 ETB fee waiver confirmed for ${res.order.referenceCode}. Ready to launch scan.`
+          : `Confirmed ${res.order.priceEtb.toLocaleString()} ETB payment for ${res.order.referenceCode}. Ready to launch security scan.`
       );
     } catch (err: any) {
       setError(err?.message || 'Unable to confirm payment.');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleAdminDeepAuditRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    setError('');
+    setNotice('');
+    setBusyAction('deep_audit');
+    try {
+      const res = await apiRequest<{ order: OneTimeScanOrder }>(
+        `/api/admin/one-time-orders/${selected.id}/deep-audit`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ deepAuditKind: deepKind, content: deepContent }),
+        }
+      );
+      updateOrderInState(res.order);
+      setDeepContent('');
+      setNotice(
+        `Deep Audit evaluated for ${res.order.referenceCode} (${res.order.deepAuditFindings?.length || 0} finding(s)).`
+      );
+    } catch (err: any) {
+      setError(err?.message || 'Unable to run Deep Audit.');
     } finally {
       setBusyAction(null);
     }
@@ -238,8 +274,8 @@ export function AdminOneTimeScansPage() {
             One-Time Scan Order Management
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-[#9CA3AF]">
-            Verify authorization records, confirm 4,500 ETB manual payments, trigger security scan
-            jobs, monitor live progress, and export customer PDF reports.
+            Verify authorization records, confirm manual payments (or waive promo external fees),
+            launch External &amp; Full Deep Audit jobs, and export customer PDF reports.
           </p>
         </div>
 
@@ -355,7 +391,8 @@ export function AdminOneTimeScansPage() {
                     <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#8D929C] tabular-nums">
                       <span>{o.workflowStatus}</span>
                       <span className="font-mono text-[#D4D7DF]">
-                        {o.priceEtb.toLocaleString()} ETB
+                        {o.scanTier === 'deep_audit' ? 'Deep Audit' : 'External'} ·{' '}
+                        {o.feeWaived ? '0 ETB' : `${o.priceEtb.toLocaleString()} ETB`}
                       </span>
                     </div>
                   </div>
@@ -373,6 +410,12 @@ export function AdminOneTimeScansPage() {
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <span className="font-mono font-semibold text-[#FFA756]">
                         {selected.referenceCode}
+                      </span>
+                      <span className="text-white/25">·</span>
+                      <span className="text-[#FFA756] font-medium">
+                        {selected.scanTier === 'deep_audit'
+                          ? 'Full Deep Audit'
+                          : 'External Surface Scan'}
                       </span>
                       <span className="text-white/25">·</span>
                       <span className="font-semibold text-white">{selected.workflowStatus}</span>
@@ -399,19 +442,34 @@ export function AdminOneTimeScansPage() {
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     {selected.paymentStatus === 'Awaiting payment' &&
                       selected.workflowStatus !== 'Rejected' && (
-                        <button
-                          type="button"
-                          disabled={busyAction !== null}
-                          onClick={handleConfirmPayment}
-                          className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#269B69] hover:bg-[#1E8256] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                        >
-                          <CreditCard className="w-3.5 h-3.5" />
-                          <span>
-                            {busyAction === 'confirm'
-                              ? 'Confirming...'
-                              : 'Confirm 4,500 ETB Payment'}
-                          </span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyAction !== null}
+                            onClick={() => handleConfirmPayment(false)}
+                            className="min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-[10px] bg-[#269B69] hover:bg-[#1E8256] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>
+                              {busyAction === 'confirm'
+                                ? 'Confirming...'
+                                : `Confirm ${selected.priceEtb.toLocaleString()} ETB Payment`}
+                            </span>
+                          </button>
+
+                          {(selected.scanTier || 'external') === 'external' && (
+                            <button
+                              type="button"
+                              disabled={busyAction !== null}
+                              onClick={() => handleConfirmPayment(true)}
+                              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[10px] bg-[#1D2029] hover:bg-[#272B36] border border-[#F47B20]/45 text-[#FFA756] text-xs font-semibold cursor-pointer whitespace-nowrap"
+                            >
+                              <span>
+                                {busyAction === 'waive' ? 'Waiving...' : 'Waive Fee (0 ETB Promo)'}
+                              </span>
+                            </button>
+                          )}
+                        </>
                       )}
 
                     {selected.paymentStatus === 'Payment confirmed' &&
@@ -553,6 +611,111 @@ export function AdminOneTimeScansPage() {
                     </button>
                   </div>
                 </form>
+
+                {/* Admin Deep Audit Runner / Findings Box for Deep Audit Orders */}
+                {selected.scanTier === 'deep_audit' && selected.workflowStatus !== 'Rejected' && (
+                  <div className="p-4 rounded-[10px] bg-[#0E1015] border border-white/10 space-y-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-white">
+                          Full Deep Audit Inspection ({selected.deepAuditKind || 'not specified'})
+                        </p>
+                        <p className="text-[11px] text-[#9CA3AF]">
+                          {selected.deepAuditFindings
+                            ? `Completed (${selected.deepAuditFindings.length} finding(s))`
+                            : selected.deepAuditAttached
+                            ? 'Customer input attached and ready to analyze on scan launch.'
+                            : 'No internal rules or package.json submitted yet.'}
+                        </p>
+                      </div>
+                      {selected.deepAuditPosture && (
+                        <PostureIndicator posture={selected.deepAuditPosture} />
+                      )}
+                    </div>
+
+                    {selected.deepAuditFindings && selected.deepAuditFindings.length > 0 && (
+                      <div className="space-y-2 pt-2 border-t border-white/10">
+                        {selected.deepAuditFindings.map((df) => (
+                          <div key={df.id} className="p-3 rounded-[8px] bg-[#13151B] border border-white/10 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <SeverityIndicator severity={df.severity} />
+                              {df.lineHint && (
+                                <span className="font-mono text-[10px] text-[#8D929C]">
+                                  {df.lineHint}
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-semibold text-white">{df.title}</p>
+                            <p className="text-[#9CA3AF]">{df.remediation}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <form onSubmit={handleAdminDeepAuditRun} className="space-y-2.5 pt-2 border-t border-white/10">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              { id: 'firestore_rules', label: 'Firestore Rules' },
+                              { id: 'supabase_rls', label: 'Supabase RLS' },
+                              { id: 'package_json', label: 'package.json' },
+                            ] as { id: DeepAuditKind; label: string }[]
+                          ).map((k) => (
+                            <button
+                              key={k.id}
+                              type="button"
+                              onClick={() => setDeepKind(k.id)}
+                              className={`px-2.5 py-1 rounded-[8px] border text-[11px] font-medium cursor-pointer ${
+                                deepKind === k.id
+                                  ? 'bg-[#F47B20] border-[#F47B20] text-white'
+                                  : 'bg-[#13151B] border-white/10 text-[#9CA3AF] hover:text-white'
+                              }`}
+                            >
+                              {k.label}
+                            </button>
+                          ))}
+                        </div>
+                        <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] border border-white/15 bg-[#13151B] hover:border-white/30 text-[11px] text-[#E5E7EB] cursor-pointer">
+                          <Upload className="w-3 h-3 text-[#FFA756]" />
+                          <span>Upload File</span>
+                          <input
+                            type="file"
+                            accept=".rules,.sql,.json,.txt"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              if (file.size > 180_000) {
+                                setError('File exceeds 180 KB limit.');
+                                return;
+                              }
+                              const text = await file.text();
+                              setDeepContent(text);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+                      </div>
+                      <textarea
+                        rows={3}
+                        required
+                        value={deepContent}
+                        onChange={(e) => setDeepContent(e.target.value)}
+                        placeholder="Paste customer rules, RLS SQL, or package.json to analyze & attach to this order..."
+                        className="w-full px-3 py-2 rounded-[8px] border border-white/12 bg-[#13151B] text-xs font-mono text-white placeholder-[#6B7280] focus:outline-none focus:border-[#F47B20]"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={busyAction !== null}
+                          className="px-3.5 py-1.5 rounded-[8px] bg-[#F47B20] hover:bg-[#DD6412] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          {busyAction === 'deep_audit' ? 'Analyzing...' : 'Analyze & Attach to Order'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                )}
 
                 {/* Status Timeline */}
                 {selected.statusHistory.length > 0 && (

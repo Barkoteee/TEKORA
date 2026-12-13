@@ -7,7 +7,13 @@ import {
   CheckCircle2,
   ChevronDown,
 } from 'lucide-react';
-import { BillingCycle, PlanConfig } from '../../shared/types.ts';
+import {
+  BillingCycle,
+  ONE_TIME_DEEP_AUDIT_PRICE_ETB,
+  ONE_TIME_SCAN_PRICE_ETB,
+  OneTimeScanTier,
+  PlanConfig,
+} from '../../shared/types.ts';
 import { PricingTierGrid } from '../../components/PricingTierGrid.tsx';
 import { TekoraSecurityOrbit } from '../../components/TekoraSecurityOrbit.tsx';
 import { HowItHelpsModal } from '../../components/HowItHelpsModal.tsx';
@@ -69,6 +75,7 @@ const FAQS = [
 export function HomePage({ plans, navigate }: HomePageProps) {
   const [previewTab, setPreviewTab] = useState<'portfolio' | 'checks' | 'finding'>('portfolio');
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
+  const [oneTimeTier, setOneTimeTier] = useState<OneTimeScanTier>('external');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [showHowItHelps, setShowHowItHelps] = useState(false);
   const shouldReduceMotion = useReducedMotion();
@@ -441,26 +448,35 @@ export function HomePage({ plans, navigate }: HomePageProps) {
                     Find Security Weaknesses Before Attackers Do.
                   </h2>
                   <p className="mt-2.5 sm:mt-3.5 text-sm md:text-base text-[#D1D5DB] leading-relaxed max-w-2xl">
-                    Get your website professionally assessed by TEKORA. Identify potential security
-                    weaknesses, understand the risks and receive a detailed report explaining what
-                    needs attention and how to improve your website&apos;s security.
+                    {oneTimeTier === 'deep_audit'
+                      ? 'Combine live external surface scanning with internal Firestore/Supabase security rules and package vulnerability auditing—built to catch privilege-escalation and data-exposure bugs before attackers exploit them.'
+                      : 'Get your website professionally assessed by TEKORA. Identify external security weaknesses, exposed backups or secrets, and receive a detailed PDF report explaining what needs attention.'}
                   </p>
                 </div>
 
                 <ul className="mt-5 sm:mt-7 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs md:text-[13px] text-[#E5E7EB]">
-                  {[
-                    'SSL/TLS security analysis.',
-                    'HTTP security-header assessment.',
-                    'DNS security checks.',
-                    'Cookie security analysis.',
-                    'Technology and version detection.',
-                    'Publicly exposed resource checks.',
-                    'Known vulnerability intelligence checks where reliable evidence is available.',
-                    'Risk classification.',
-                    'Technical evidence and explanations.',
-                    'Professional downloadable PDF security report.',
-                    'Recommended security improvements.',
-                  ].map((benefit, idx) => (
+                  {(oneTimeTier === 'deep_audit'
+                    ? [
+                        'Full External Surface Scan (TLS, headers, CORS, DNS, exposed backups & secrets).',
+                        'Firestore Security Rules & privilege-escalation audit.',
+                        'Supabase & PostgreSQL RLS policy inspection.',
+                        'package.json dependency CVE & advisory matching.',
+                        'Unrestricted write / free-upgrade & pricing bypass checks.',
+                        'Risk classification & prioritized technical evidence.',
+                        'Combined executive & developer PDF security report.',
+                        'Clear step-by-step code & rule fixes.',
+                      ]
+                    : [
+                        'SSL/TLS security analysis.',
+                        'HTTP security-header & CORS assessment.',
+                        'DNS security checks (SPF, DMARC, CAA).',
+                        'Cookie security analysis.',
+                        'Exposed backup, .env & secret scan.',
+                        'Technology and version detection.',
+                        'Risk classification & technical evidence.',
+                        'Professional downloadable PDF security report.',
+                      ]
+                  ).map((benefit, idx) => (
                     <motion.li
                       key={benefit}
                       initial={shouldReduceMotion ? false : { opacity: 0, x: -8 }}
@@ -480,25 +496,57 @@ export function HomePage({ plans, navigate }: HomePageProps) {
               <div className="lg:col-span-5 flex">
                 <div className="w-full rounded-[12px] border border-[#F47B20]/45 bg-[#121419]/95 p-5 sm:p-6 md:p-8 flex flex-col justify-between gap-5 sm:gap-6">
                   <div>
-                    <div className="flex items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-white/10">
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#0B0C0F] border border-white/10 rounded-[10px]">
+                      <button
+                        type="button"
+                        onClick={() => setOneTimeTier('external')}
+                        className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-[8px] transition-colors cursor-pointer whitespace-nowrap ${
+                          oneTimeTier === 'external'
+                            ? 'bg-[#F47B20] text-white'
+                            : 'text-[#A1A5AE] hover:text-white'
+                        }`}
+                      >
+                        External Scan
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOneTimeTier('deep_audit')}
+                        className={`px-3 py-2 min-h-[38px] text-xs font-semibold rounded-[8px] transition-colors cursor-pointer whitespace-nowrap ${
+                          oneTimeTier === 'deep_audit'
+                            ? 'bg-[#F47B20] text-white'
+                            : 'text-[#A1A5AE] hover:text-white'
+                        }`}
+                      >
+                        Full Deep Audit
+                      </button>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-3 pb-3 sm:pb-4 border-b border-white/10">
                       <span className="text-xs font-semibold text-white">
-                        Professional One-Time Scan
+                        {oneTimeTier === 'deep_audit'
+                          ? 'External + Database Rules & CVEs'
+                          : 'External Surface Security Scan'}
                       </span>
                       <span className="text-[11px] font-mono text-[#FFA756] whitespace-nowrap">
                         Per Website
                       </span>
                     </div>
 
-                    <div className="mt-4 sm:mt-6 flex items-baseline gap-2.5 sm:gap-3 flex-wrap">
+                    <div className="mt-4 sm:mt-5 flex items-baseline gap-2.5 sm:gap-3 flex-wrap">
                       <span className="font-pixel text-[36px] sm:text-[44px] md:text-[52px] leading-none tracking-[0.02em] text-white tabular-nums">
-                        4,500
+                        {(oneTimeTier === 'deep_audit'
+                          ? ONE_TIME_DEEP_AUDIT_PRICE_ETB
+                          : ONE_TIME_SCAN_PRICE_ETB
+                        ).toLocaleString()}
                       </span>
                       <span className="text-sm font-semibold text-[#F47B20] whitespace-nowrap">
                         ETB
                       </span>
                     </div>
                     <p className="mt-2 sm:mt-2.5 text-sm text-[#D1D5DB]">
-                      One-time payment. No monthly subscription required.
+                      {oneTimeTier === 'deep_audit'
+                        ? 'URL scan + Firestore/Supabase rules & dependency CVE audit. One-time fee.'
+                        : 'URL-only external passive assessment. One-time payment, no subscription.'}
                     </p>
                   </div>
 
@@ -507,10 +555,14 @@ export function HomePage({ plans, navigate }: HomePageProps) {
                       type="button"
                       whileHover={shouldReduceMotion ? undefined : { scale: 1.015 }}
                       whileTap={shouldReduceMotion ? undefined : { scale: 0.985 }}
-                      onClick={() => navigate('/security-scan')}
+                      onClick={() => navigate(`/security-scan?tier=${oneTimeTier}`)}
                       className="group btn-tekora w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 sm:px-6 sm:py-3.5 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] text-white text-sm font-semibold cursor-pointer whitespace-nowrap shadow-[0_12px_32px_rgba(244,123,32,0.3)]"
                     >
-                      <span>Get Your Website Scanned</span>
+                      <span>
+                        {oneTimeTier === 'deep_audit'
+                          ? 'Order Full Deep Audit'
+                          : 'Get Your Website Scanned'}
+                      </span>
                       <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover:translate-x-1" />
                     </motion.button>
 

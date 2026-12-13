@@ -222,7 +222,8 @@ async function singlePinnedRequest(
   resolved: ResolvedTarget,
   method: 'GET' | 'HEAD',
   maxBytes: number,
-  timeoutMs = REQUEST_TIMEOUT_MS
+  timeoutMs = REQUEST_TIMEOUT_MS,
+  extraHeaders?: Record<string, string>
 ): Promise<{
   statusCode: number;
   headers: http.IncomingHttpHeaders;
@@ -245,6 +246,7 @@ async function singlePinnedRequest(
           'User-Agent': 'TEKORA-Monitor/1.0 (+https://tekora.security/passive-monitor)',
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           Host: targetUrl.host,
+          ...(extraHeaders || {}),
         },
       },
       (res) => {
@@ -519,18 +521,140 @@ async function inspectDnsSecurity(hostname: string): Promise<{
   return { spfRecord, dmarcRecord, caaRecords, mxCount };
 }
 
-async function probePath(baseOrigin: string, pathSuffix: string): Promise<{ status: number; snippet: string }> {
+async function probePath(
+  baseOrigin: string,
+  pathSuffix: string,
+  maxBytes = MAX_PROBE_BODY_BYTES,
+  snippetLimit = 1200
+): Promise<{ status: number; headers: http.IncomingHttpHeaders; snippet: string }> {
   try {
     const url = validatePublicUrl(`${baseOrigin}${pathSuffix}`);
     const resolved = await resolveSafeTarget(url.hostname);
-    const res = await singlePinnedRequest(url, resolved, 'GET', MAX_PROBE_BODY_BYTES, 4000);
+    const res = await singlePinnedRequest(url, resolved, 'GET', maxBytes, 4000);
     return {
       status: res.statusCode,
-      snippet: res.bodyText.slice(0, 1200),
+      headers: res.headers,
+      snippet: snippetLimit > 0 ? res.bodyText.slice(0, snippetLimit) : res.bodyText,
     };
   } catch {
-    return { status: 0, snippet: '' };
+    return { status: 0, headers: {}, snippet: '' };
   }
+}
+
+async function probeHead(
+  baseOrigin: string,
+  pathSuffix: string
+): Promise<{ status: number; headers: http.IncomingHttpHeaders }> {
+  try {
+    const url = validatePublicUrl(`${baseOrigin}${pathSuffix}`);
+    const resolved = await resolveSafeTarget(url.hostname);
+    const res = await singlePinnedRequest(url, resolved, 'HEAD', 2048, 3500);
+    return { status: res.statusCode, headers: res.headers };
+  } catch {
+    return { status: 0, headers: {} };
+  }
+}
+
+async function checkCorsCredentialsReflection(
+  targetUrl: URL,
+  resolved: ResolvedTarget
+): Promise<{
+  checked: boolean;
+  vulnerable: boolean;
+  acao?: string;
+  acac?: string;
+}> {
+  const probeOrigin = 'https://untrusted-origin-check.example';
+  try {
+    const res = await singlePinnedRequest(targetUrl, resolved, 'GET', 8192, 3500, {
+      Origin: probeOrigin,
+    });
+    const rawAcao = res.headers['access-control-allow-origin'];
+    const rawAcac = res.headers['access-control-allow-credentials'];
+    const acao = (Array.isArray(rawAcao) ? rawAcao[0] : rawAcao || '').trim();
+    const acac = (Array.isArray(rawAcac) ? rawAcac[0] : rawAcac || '').trim();
+    const reflectsUntrusted = acao === probeOrigin || acao.toLowerCase() === 'null';
+    const allowsCredentials = acac.toLowerCase() === 'true';
+    return {
+      checked: true,
+      vulnerable: allowsCredentials && reflectsUntrusted,
+      acao: acao || undefined,
+      acac: acac || undefined,
+    };
+  } catch {
+    return { checked: false, vulnerable: false };
+  }
+}
+
+function redactSecretValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith('-----BEGIN')) {
+    return '[PRIVATE KEY BLOCK REDACTED]';
+  }
+  const uriMatch = trimmed.match(/^([a-z0-9+.-]+:\/\/[^:/\s'"]+):([^@\s'"]+)@(.+)$/i);
+  if (uriMatch) {
+    return `${uriMatch[1]}:***@${uriMatch[3]}`;
+  }
+  if (trimmed.length <= 12) {
+    return `${trimmed.slice(0, 3)}***`;
+  }
+  return `${trimmed.slice(0, 6)}***${trimmed.slice(-4)}`;
+}
+
+interface RedactedSecretMatch {
+  kind: string;
+  redacted: string;
+  source: string;
+}
+
+function scanJsTextForPrivateSecrets(text: string, sourceLabel: string): RedactedSecretMatch[] {
+  const matches: RedactedSecretMatch[] = [];
+  const seen = new Set<string>();
+  const addMatch = (kind: string, raw: string) => {
+    const redacted = redactSecretValue(raw);
+    const key = `${kind}:${redacted}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      matches.push({ kind, redacted, source: sourceLabel });
+    }
+  };
+
+  const patterns: { kind: string; regex: RegExp }[] = [
+    { kind: 'AWS Access Key ID', regex: /\bAKIA[0-9A-Z]{16}\b/g },
+    { kind: 'Stripe Secret / Restricted Key', regex: /\b(?:sk_live|rk_live)_[0-9A-Za-z]{20,}\b/g },
+    { kind: 'Supabase Secret Key', regex: /\bsb_secret_[0-9A-Za-z_-]{20,}\b/g },
+    {
+      kind: 'PEM Private Key Block',
+      regex: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----/g,
+    },
+    { kind: 'GitHub Personal Access Token', regex: /\b(?:ghp_[0-9A-Za-z]{30,}|github_pat_[0-9A-Za-z_]{40,})\b/g },
+    { kind: 'Slack API Token', regex: /\bxox[baprs]-[0-9A-Za-z-]{20,}\b/g },
+    {
+      kind: 'Database Credential URI',
+      regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^/\s:'"]+:[^/\s@'"]{4,}@[^\s'"`)]+/gi,
+    },
+  ];
+
+  for (const { kind, regex } of patterns) {
+    for (const m of text.matchAll(regex)) {
+      addMatch(kind, m[0]);
+    }
+  }
+
+  // Check JWTs specifically for Supabase service_role claims
+  for (const m of text.matchAll(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g)) {
+    try {
+      const payloadSegment = m[0].split('.')[1];
+      const decoded = Buffer.from(payloadSegment, 'base64url').toString('utf8');
+      if (/"role"\s*:\s*"service_role"/i.test(decoded)) {
+        addMatch('Supabase Service Role JWT', m[0]);
+      }
+    } catch {
+      // Ignore malformed base64 segments
+    }
+  }
+
+  return matches;
 }
 
 function summarizeHeaders(headers: http.IncomingHttpHeaders): Record<string, string> {
@@ -1293,6 +1417,113 @@ export async function runPassiveWebsiteScan(
       });
     }
 
+    // Permissions-Policy header visibility check
+    const permPolicy = typeof h['permissions-policy'] === 'string' ? h['permissions-policy'].trim() : '';
+    if (permPolicy) {
+      headerItems.push({
+        key: 'permissions_policy',
+        label: 'Permissions-Policy',
+        status: 'pass',
+        summary: 'Permissions-Policy browser feature restrictions configured.',
+        evidence: `permissions-policy: ${permPolicy.slice(0, 180)}`,
+        detectionMethod: 'Passive HTTP Response Header Analysis',
+      });
+    } else {
+      headerItems.push({
+        key: 'permissions_policy',
+        label: 'Permissions-Policy',
+        status: 'info',
+        summary: 'Permissions-Policy header not configured.',
+        evidence: 'permissions-policy: absent in HTTP response headers',
+        detectionMethod: 'Passive HTTP Response Header Analysis',
+      });
+    }
+
+    // Passive CORS origin reflection + credentials check
+    const corsCheck = await checkCorsCredentialsReflection(fetchRes.finalUrl, resolvedForFinal);
+    if (corsCheck.vulnerable) {
+      headerItems.push({
+        key: 'cors_policy',
+        label: 'Cross-Origin Resource Sharing (CORS)',
+        status: 'fail',
+        summary: `Server reflects untrusted Origin (${corsCheck.acao}) with Access-Control-Allow-Credentials: true.`,
+        evidence: `Origin probe -> Access-Control-Allow-Origin: ${corsCheck.acao} · Access-Control-Allow-Credentials: ${corsCheck.acac}`,
+        detectionMethod: 'Passive CORS Origin Reflection Check',
+      });
+      findings.push({
+        ruleKey: 'cors_arbitrary_origin_credentials',
+        category: 'security_headers',
+        title: 'CORS allows arbitrary cross-site origins with credentials',
+        severity: 'High',
+        confidence: 'High',
+        affectedResource: fetchRes.finalUrl.toString(),
+        detectionMethod: 'Passive CORS Origin Reflection Check',
+        whatDetected: `The server echoed an untrusted test Origin (${corsCheck.acao}) alongside Access-Control-Allow-Credentials: true.`,
+        whyMatters: 'Any third-party website visited by a logged-in user can make authenticated requests and read private responses from this origin.',
+        evidence: `Probe Origin: https://untrusted-origin-check.example -> Access-Control-Allow-Origin: ${corsCheck.acao}, Access-Control-Allow-Credentials: ${corsCheck.acac}`,
+        remediation: 'Restrict Access-Control-Allow-Origin to an explicit allowlist of trusted domains instead of dynamically echoing the request Origin header.',
+      });
+    } else if (corsCheck.checked) {
+      headerItems.push({
+        key: 'cors_policy',
+        label: 'Cross-Origin Resource Sharing (CORS)',
+        status: 'pass',
+        summary: corsCheck.acao
+          ? `CORS origin policy restricted (${corsCheck.acao}).`
+          : 'No permissive credentialed CORS reflection detected.',
+        evidence: corsCheck.acao
+          ? `Access-Control-Allow-Origin: ${corsCheck.acao}`
+          : 'Untrusted Origin header was not reflected with credentials',
+        detectionMethod: 'Passive CORS Origin Reflection Check',
+      });
+    } else {
+      headerItems.push({
+        key: 'cors_policy',
+        label: 'Cross-Origin Resource Sharing (CORS)',
+        status: 'inconclusive',
+        summary: 'CORS origin reflection check could not complete.',
+        evidence: 'CORS pre-flight/origin probe timed out or closed',
+        detectionMethod: 'Passive CORS Origin Reflection Check',
+      });
+    }
+
+    // Insecure http:// form action on HTTPS pages
+    if (isHttps) {
+      const insecureFormMatch = fetchRes.bodyText.match(/<form\b[^>]*\baction=["'](http:\/\/[^"'>\s]+)["']/i);
+      if (insecureFormMatch) {
+        headerItems.push({
+          key: 'insecure_form_action',
+          label: 'HTML Form Transport Security',
+          status: 'fail',
+          summary: `HTML form submits over plaintext HTTP (${insecureFormMatch[1].slice(0, 80)}).`,
+          evidence: `<form action="${insecureFormMatch[1].slice(0, 120)}"> on HTTPS page`,
+          detectionMethod: 'Passive HTML Form Action Inspection',
+        });
+        findings.push({
+          ruleKey: 'insecure_http_form_action',
+          category: 'security_headers',
+          title: 'HTTPS page contains a form submitting over unencrypted HTTP',
+          severity: 'High',
+          confidence: 'High',
+          affectedResource: fetchRes.finalUrl.toString(),
+          detectionMethod: 'Passive HTML Form Action Inspection',
+          whatDetected: `Although the page loads over HTTPS, an HTML <form> points to plaintext "${insecureFormMatch[1].slice(0, 100)}".`,
+          whyMatters: 'Data typed into that form can be intercepted or tampered with on public networks before reaching the server.',
+          evidence: `Detected form action="${insecureFormMatch[1].slice(0, 140)}" inside ${fetchRes.finalUrl.toString()}`,
+          remediation: 'Update every <form action="..."> URL to use https:// or a relative path served over HTTPS.',
+        });
+      } else {
+        headerItems.push({
+          key: 'insecure_form_action',
+          label: 'HTML Form Transport Security',
+          status: 'pass',
+          summary: 'No plaintext http:// form submission targets detected on landing page.',
+          evidence: 'Scanned landing HTML for <form action="http://..."> attributes',
+          detectionMethod: 'Passive HTML Form Action Inspection',
+        });
+      }
+    }
+
     // 3. DNS Security Configuration
     const dnsItems: CategoryCheckItem[] = [];
     const dnsSec = await inspectDnsSecurity(finalHostname);
@@ -1404,10 +1635,27 @@ export async function runPassiveWebsiteScan(
     const exposedPaths: string[] = [];
     const sourceMapsExposed: string[] = [];
 
-    const [envProbe, gitProbe, securityTxtProbe] = await Promise.all([
+    const backupPaths = ['/backup.zip', '/backup.sql', '/db.sql', '/dump.sql'];
+    const [
+      envProbe,
+      gitProbe,
+      securityTxtProbe,
+      phpinfoProbe,
+      swaggerProbe,
+      openapiProbe,
+      wpUsersProbe,
+      robotsProbe,
+      ...backupHeadProbes
+    ] = await Promise.all([
       probePath(finalOrigin, '/.env'),
       probePath(finalOrigin, '/.git/HEAD'),
       probePath(finalOrigin, '/.well-known/security.txt'),
+      probePath(finalOrigin, '/phpinfo.php'),
+      probePath(finalOrigin, '/swagger.json'),
+      probePath(finalOrigin, '/openapi.json'),
+      probePath(finalOrigin, '/wp-json/wp/v2/users'),
+      probePath(finalOrigin, '/robots.txt'),
+      ...backupPaths.map((bp) => probeHead(finalOrigin, bp)),
     ]);
 
     const looksLikeEnv =
@@ -1501,6 +1749,193 @@ export async function runPassiveWebsiteScan(
       });
     }
 
+    // Backup archive / SQL dump probes (HEAD first, confirm non-HTML if 200)
+    const exposedBackups: string[] = [];
+    for (let i = 0; i < backupPaths.length; i++) {
+      const bp = backupPaths[i];
+      const headRes = backupHeadProbes[i];
+      if (headRes.status !== 200) continue;
+      const ctype = String(headRes.headers['content-type'] || '').toLowerCase();
+      const clen = Number(headRes.headers['content-length'] || 0);
+      if (ctype.includes('text/html') || ctype.includes('xhtml')) continue;
+      if (clen > 0 && clen <= 100) continue;
+      // Confirm with lightweight 1KB GET to rule out custom HTML soft-404s
+      const confirmGet = await probePath(finalOrigin, bp, 1024, 512);
+      const bodyLower = confirmGet.snippet.trim().toLowerCase();
+      if (confirmGet.status === 200 && !bodyLower.startsWith('<!doctype') && !bodyLower.startsWith('<html')) {
+        const isZip = bp.endsWith('.zip') && (confirmGet.snippet.startsWith('PK') || ctype.includes('zip') || ctype.includes('octet-stream'));
+        const isSql =
+          bp.endsWith('.sql') &&
+          (/(?:CREATE\s+TABLE|INSERT\s+INTO|DROP\s+TABLE|--\s*MySQL|--\s*PostgreSQL|pg_dump)/i.test(confirmGet.snippet) ||
+            ctype.includes('sql') ||
+            ctype.includes('octet-stream'));
+        if (isZip || isSql) {
+          exposedBackups.push(bp);
+          exposedPaths.push(bp);
+        }
+      }
+    }
+
+    if (exposedBackups.length > 0) {
+      exposureItems.push({
+        key: 'exposed_backups',
+        label: 'Backup Archive & SQL Dump Probes',
+        status: 'fail',
+        summary: `Public backup or database dump accessible (${exposedBackups.join(', ')}).`,
+        evidence: `Confirmed HTTP 200 non-HTML backup payload at ${finalOrigin}${exposedBackups[0]}`,
+        detectionMethod: 'Passive HEAD/GET Backup File Probe',
+      });
+      findings.push({
+        ruleKey: 'public_backup_archive_exposed',
+        category: 'public_exposure',
+        title: `Publicly downloadable database dump or backup archive (${exposedBackups[0]})`,
+        severity: 'Critical',
+        confidence: 'High',
+        affectedResource: `${finalOrigin}${exposedBackups[0]}`,
+        detectionMethod: 'Passive HEAD/GET Backup File Probe',
+        whatDetected: `A backup or database dump file responded HTTP 200 at ${exposedBackups.join(', ')}.`,
+        whyMatters: 'Public backup archives and SQL dumps expose complete customer records, password hashes, and application source code.',
+        evidence: `HEAD/GET ${finalOrigin}${exposedBackups[0]} returned HTTP 200 with verifiable backup/SQL signatures`,
+        remediation: 'Delete backup archives and SQL dumps from public web directories immediately, store backups offline or in private encrypted storage, and rotate exposed credentials.',
+      });
+    } else {
+      exposureItems.push({
+        key: 'exposed_backups',
+        label: 'Backup Archive & SQL Dump Probes',
+        status: 'pass',
+        summary: 'No common backup archives or SQL dumps exposed on root paths.',
+        evidence: `Checked ${backupPaths.join(', ')} -> none publicly downloadable`,
+        detectionMethod: 'Passive HEAD Backup File Probe',
+      });
+    }
+
+    // phpinfo.php check
+    const looksLikePhpInfo =
+      phpinfoProbe.status === 200 &&
+      (/<title>\s*phpinfo\(\)\s*<\/title>/i.test(phpinfoProbe.snippet) || /PHP Version\s*\d/i.test(phpinfoProbe.snippet));
+    if (looksLikePhpInfo) {
+      exposedPaths.push('/phpinfo.php');
+      exposureItems.push({
+        key: 'exposed_phpinfo',
+        label: 'PHP Diagnostics Exposure (/phpinfo.php)',
+        status: 'fail',
+        summary: 'Publicly readable phpinfo() diagnostics page detected.',
+        evidence: `GET ${finalOrigin}/phpinfo.php -> HTTP 200 matching phpinfo() signature`,
+        detectionMethod: 'Passive Public Resource Probe',
+      });
+      findings.push({
+        ruleKey: 'public_phpinfo_exposed',
+        category: 'public_exposure',
+        title: 'Publicly accessible phpinfo() diagnostics page',
+        severity: 'High',
+        confidence: 'High',
+        affectedResource: `${finalOrigin}/phpinfo.php`,
+        detectionMethod: 'Passive Public Resource Probe',
+        whatDetected: 'The server exposes /phpinfo.php displaying detailed PHP configuration, filesystem paths, and environment variables.',
+        whyMatters: 'phpinfo() pages frequently reveal database credentials, internal server paths, and exact extension versions to attackers.',
+        evidence: `GET ${finalOrigin}/phpinfo.php returned HTTP 200 containing PHP Version diagnostics`,
+        remediation: 'Delete phpinfo.php from production web directories immediately.',
+      });
+    }
+
+    // Swagger / OpenAPI spec exposure check
+    const apiDocCandidates = [
+      { path: '/swagger.json', probe: swaggerProbe },
+      { path: '/openapi.json', probe: openapiProbe },
+    ];
+    const exposedApiDocs: string[] = [];
+    for (const candidate of apiDocCandidates) {
+      if (
+        candidate.probe.status === 200 &&
+        !/<html|<!doctype/i.test(candidate.probe.snippet) &&
+        (candidate.probe.snippet.includes('"openapi"') || candidate.probe.snippet.includes('"swagger"')) &&
+        candidate.probe.snippet.includes('"paths"')
+      ) {
+        exposedApiDocs.push(candidate.path);
+        exposedPaths.push(candidate.path);
+      }
+    }
+    if (exposedApiDocs.length > 0) {
+      exposureItems.push({
+        key: 'exposed_api_docs',
+        label: 'OpenAPI / Swagger Specification',
+        status: 'warning',
+        summary: `Public API schema exposed at ${exposedApiDocs.join(', ')}.`,
+        evidence: `GET ${finalOrigin}${exposedApiDocs[0]} -> HTTP 200 JSON specification`,
+        detectionMethod: 'Passive Public Resource Probe',
+      });
+      findings.push({
+        ruleKey: 'public_api_docs_exposed',
+        category: 'public_exposure',
+        title: `Public API specification schema exposed (${exposedApiDocs[0]})`,
+        severity: 'Medium',
+        confidence: 'High',
+        affectedResource: `${finalOrigin}${exposedApiDocs[0]}`,
+        detectionMethod: 'Passive Public Resource Probe',
+        whatDetected: `The server serves an unauthenticated OpenAPI/Swagger JSON document at ${exposedApiDocs.join(', ')}.`,
+        whyMatters: 'Publicly exposed API specifications map every internal, admin, or unauthenticated endpoint for automated attackers.',
+        evidence: `GET ${finalOrigin}${exposedApiDocs[0]} returned HTTP 200 containing OpenAPI paths`,
+        remediation: 'Require authentication or restrict Swagger/OpenAPI JSON documentation to internal or VPN networks in production.',
+      });
+    }
+
+    // WordPress user enumeration endpoint check
+    const wpUsersExposed =
+      wpUsersProbe.status === 200 &&
+      !/<html|<!doctype/i.test(wpUsersProbe.snippet) &&
+      wpUsersProbe.snippet.trim().startsWith('[') &&
+      wpUsersProbe.snippet.includes('"slug"') &&
+      wpUsersProbe.snippet.includes('"name"');
+    if (wpUsersExposed) {
+      exposedPaths.push('/wp-json/wp/v2/users');
+      exposureItems.push({
+        key: 'wp_users_enum',
+        label: 'WordPress User REST Endpoint',
+        status: 'warning',
+        summary: 'WordPress REST API publicly lists account usernames.',
+        evidence: `GET ${finalOrigin}/wp-json/wp/v2/users -> HTTP 200 user array`,
+        detectionMethod: 'Passive Public Resource Probe',
+      });
+      findings.push({
+        ruleKey: 'wordpress_user_enum_exposed',
+        category: 'public_exposure',
+        title: 'WordPress REST API exposes author/admin usernames',
+        severity: 'Low',
+        confidence: 'High',
+        affectedResource: `${finalOrigin}/wp-json/wp/v2/users`,
+        detectionMethod: 'Passive Public Resource Probe',
+        whatDetected: 'The WordPress REST API endpoint /wp-json/wp/v2/users returns a public list of user login slugs.',
+        whyMatters: 'Exposed administrator usernames make targeted password-guessing and phishing attacks significantly easier.',
+        evidence: `GET ${finalOrigin}/wp-json/wp/v2/users returned HTTP 200 JSON array with slug and name fields`,
+        remediation: 'Restrict /wp-json/wp/v2/users to authenticated requests or disable unused REST user enumeration routes.',
+      });
+    }
+
+    // robots.txt sensitive path hints (informational visibility)
+    if (robotsProbe.status === 200 && /disallow:/i.test(robotsProbe.snippet)) {
+      const interestingDisallows = robotsProbe.snippet
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => /^disallow:\s*\//i.test(line))
+        .map((line) => line.replace(/^disallow:\s*/i, '').trim())
+        .filter((p) => /admin|backup|config|db|sql|env|private|internal|dashboard|api/i.test(p))
+        .slice(0, 5);
+      exposureItems.push({
+        key: 'robots_txt',
+        label: 'robots.txt Path Hints',
+        status: 'info',
+        summary:
+          interestingDisallows.length > 0
+            ? `robots.txt lists sensitive-looking disallowed paths (${interestingDisallows.join(', ')}).`
+            : 'robots.txt published without sensitive path hints.',
+        evidence:
+          interestingDisallows.length > 0
+            ? `Sensitive Disallow entries observed: ${interestingDisallows.join(', ')}`
+            : `GET ${finalOrigin}/robots.txt -> HTTP 200`,
+        detectionMethod: 'Passive robots.txt Inspection',
+      });
+    }
+
     // Directory listing signature check on main response
     const hasDirListing =
       /<title>\s*Index of \//i.test(fetchRes.bodyText) ||
@@ -1539,29 +1974,115 @@ export async function runPassiveWebsiteScan(
       });
     }
 
-    // Observable JS source map check (first 2 same-origin scripts)
+    // Observable JS source map + private secret leak + Firebase/Supabase config check
+    const leakedSecrets: RedactedSecretMatch[] = [];
+    for (const inlineMatch of fetchRes.bodyText.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+      if (inlineMatch[1] && inlineMatch[1].trim().length > 10) {
+        leakedSecrets.push(...scanJsTextForPrivateSecrets(inlineMatch[1], 'inline HTML <script>'));
+      }
+    }
+
+    let clientBackendSignals: string[] = [];
+    const checkClientBackendHints = (text: string) => {
+      if (/firebaseapp\.com|firebaseConfig|initializeApp\s*\(/i.test(text) && !clientBackendSignals.includes('Firebase')) {
+        clientBackendSignals.push('Firebase');
+      }
+      if (/\.supabase\.co\b/i.test(text) && !clientBackendSignals.includes('Supabase')) {
+        clientBackendSignals.push('Supabase');
+      }
+    };
+    checkClientBackendHints(fetchRes.bodyText);
+
     const scriptMatches = Array.from(
       fetchRes.bodyText.matchAll(/<script[^>]+src=["']([^"']+\.js(?:\?[^"']*)?)["']/gi)
-    ).slice(0, 2);
-    for (const match of scriptMatches) {
-      try {
-        const scriptUrl = new URL(match[1], fetchRes.finalUrl.toString());
-        if (scriptUrl.origin === finalOrigin) {
-          const scriptProbe = await probePath(finalOrigin, `${scriptUrl.pathname}${scriptUrl.search}`);
-          const mapMatch = scriptProbe.snippet.match(/\/\/[#@]\s*sourceMappingURL=([^\s'"]+\.map)/i);
-          if (mapMatch) {
-            const mapUrl = new URL(mapMatch[1], scriptUrl.toString());
-            if (mapUrl.origin === finalOrigin) {
-              const mapProbe = await probePath(finalOrigin, mapUrl.pathname);
-              if (mapProbe.status === 200 && mapProbe.snippet.includes('"mappings"')) {
-                sourceMapsExposed.push(mapUrl.pathname);
-              }
+    ).slice(0, 3);
+
+    const scriptFetches = await Promise.all(
+      scriptMatches.map(async (match) => {
+        try {
+          const scriptUrl = new URL(match[1], fetchRes.finalUrl.toString());
+          if (scriptUrl.origin !== finalOrigin) return null;
+          const probe = await probePath(
+            finalOrigin,
+            `${scriptUrl.pathname}${scriptUrl.search}`,
+            300_000,
+            0
+          );
+          return { scriptUrl, probe };
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    for (const item of scriptFetches) {
+      if (!item || item.probe.status !== 200 || !item.probe.snippet) continue;
+      const { scriptUrl, probe } = item;
+      leakedSecrets.push(...scanJsTextForPrivateSecrets(probe.snippet, scriptUrl.pathname));
+      checkClientBackendHints(probe.snippet);
+
+      const mapMatch = probe.snippet.match(/\/\/[#@]\s*sourceMappingURL=([^\s'"]+\.map)/i);
+      if (mapMatch) {
+        try {
+          const mapUrl = new URL(mapMatch[1], scriptUrl.toString());
+          if (mapUrl.origin === finalOrigin) {
+            const mapProbe = await probePath(finalOrigin, mapUrl.pathname);
+            if (mapProbe.status === 200 && mapProbe.snippet.includes('"mappings"')) {
+              sourceMapsExposed.push(mapUrl.pathname);
             }
           }
+        } catch {
+          // Ignore malformed sourcemap URL
         }
-      } catch {
-        // Ignore malformed script src
       }
+    }
+
+    if (leakedSecrets.length > 0) {
+      const uniqueSummary = leakedSecrets
+        .slice(0, 5)
+        .map((s) => `${s.kind} (${s.redacted}) in ${s.source}`)
+        .join('; ');
+      exposureItems.push({
+        key: 'js_secret_leaks',
+        label: 'Frontend Secret & Key Leak Inspection',
+        status: 'fail',
+        summary: `Private secret pattern detected in public client code (${leakedSecrets[0].kind}).`,
+        evidence: uniqueSummary,
+        detectionMethod: 'Static Client JS & Inline Script Inspection',
+      });
+      findings.push({
+        ruleKey: 'public_js_secret_exposed',
+        category: 'public_exposure',
+        title: `Private credential or secret key leaked in public client bundle (${leakedSecrets[0].kind})`,
+        severity: 'Critical',
+        confidence: 'High',
+        affectedResource: `${finalOrigin} (${leakedSecrets[0].source})`,
+        detectionMethod: 'Static Client JS & Inline Script Inspection',
+        whatDetected: `Static inspection of public HTML/JavaScript found ${leakedSecrets.length} private secret pattern(s): ${uniqueSummary}.`,
+        whyMatters: 'Private keys, admin tokens, and database URLs embedded in frontend bundles can be extracted by any visitor to gain full administrative or database access.',
+        evidence: `Redacted matches: ${uniqueSummary}`,
+        remediation: 'Remove private keys immediately from client-side code, move privileged operations to server-side API routes, and rotate every exposed key or credential right away.',
+      });
+    } else {
+      exposureItems.push({
+        key: 'js_secret_leaks',
+        label: 'Frontend Secret & Key Leak Inspection',
+        status: 'pass',
+        summary: 'No private backend keys or credential URIs detected in sampled client scripts.',
+        evidence: `Inspected inline scripts and ${scriptMatches.length} same-origin JS bundle(s); zero private key patterns found.`,
+        detectionMethod: 'Static Client JS & Inline Script Inspection',
+      });
+    }
+
+    if (clientBackendSignals.length > 0) {
+      exposureItems.push({
+        key: 'client_backend_config',
+        label: 'Client Backend Rules Advisory',
+        status: 'info',
+        summary: `${clientBackendSignals.join(' & ')} client config detected — verify database security rules enforce role/plan limits.`,
+        evidence: `Detected client SDK signals: ${clientBackendSignals.join(', ')} (client keys are public by design; security relies on server/database rules).`,
+        detectionMethod: 'Static Client JS & Inline Script Inspection',
+      });
     }
 
     if (sourceMapsExposed.length > 0) {

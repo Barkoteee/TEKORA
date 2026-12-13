@@ -15,6 +15,7 @@ import {
   Menu,
   ScanSearch,
   Settings,
+  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ export type AppSection =
   | 'websites'
   | 'website_detail'
   | 'one_time_scans'
+  | 'deep_audit'
   | 'findings'
   | 'monitoring'
   | 'reports'
@@ -88,6 +90,7 @@ export function DashboardShell({
     { id: 'overview', label: 'Overview', path: '/app', Icon: LayoutDashboard },
     { id: 'websites', label: 'Websites', path: '/app/websites', Icon: Globe },
     { id: 'one_time_scans', label: 'One-Time Scans', path: '/app/one-time-scans', Icon: ScanSearch },
+    { id: 'deep_audit', label: 'Deep Audit', path: '/app/deep-audit', Icon: ShieldCheck },
     { id: 'findings', label: 'Findings', path: '/app/findings', Icon: AlertTriangle },
     { id: 'monitoring', label: 'Monitoring', path: '/app/monitoring', Icon: Activity },
     { id: 'reports', label: 'Reports', path: '/app/reports', Icon: FileText },

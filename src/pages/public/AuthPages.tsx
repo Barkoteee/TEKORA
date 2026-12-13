@@ -256,7 +256,7 @@ export function AuthPages({ mode, navigate }: AuthPageProps) {
                 {mode === 'admin'
                   ? 'Sign in with your administrator email and password.'
                   : isOneTimeScanFlow
-                    ? 'Sign in to continue to your 4,500 ETB one-time scan payment and report.'
+                    ? 'Sign in to continue to your one-time security scan payment and report.'
                     : 'Access your TEKORA security workspace.'}
               </p>
 
@@ -500,7 +500,7 @@ export function AuthPages({ mode, navigate }: AuthPageProps) {
               </h1>
               <p className="mt-1.5 text-sm text-[#777777]">
                 {isOneTimeScanFlow
-                  ? 'Step 3 of your One-Time Security Scan — next step is 4,500 ETB payment confirmation.'
+                  ? 'Step 3 of your One-Time Security Scan — next step is payment confirmation.'
                   : 'Start monitoring your first authorized website on the Free Trial plan.'}
               </p>
 
@@ -581,7 +581,7 @@ export function AuthPages({ mode, navigate }: AuthPageProps) {
                       ? 'Creating account...'
                       : 'Creating workspace...'
                     : isOneTimeScanFlow
-                      ? 'Continue to Payment (4,500 ETB)'
+                      ? 'Continue to Order Payment'
                       : 'Start Free Trial'}
                 </button>
               </form>

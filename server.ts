@@ -18,6 +18,7 @@ import {
 import { computeNextScanAt, executeWebsiteScan } from './src/server/scanRunner.ts';
 import { registerOneTimeScanRoutes } from './src/server/oneTimeScanRoutes.ts';
 import { validatePublicUrl } from './src/server/scanner.ts';
+import { runDeepAuditAnalysis } from './src/server/deepAuditAnalyzer.ts';
 import {
   buildAvailabilityAndTlsSummaries,
   computeReportFingerprint,
@@ -40,6 +41,8 @@ import {
   Company,
   ContactSubmission,
   Customer,
+  DeepAuditKind,
+  DeepAuditRecord,
   MonitoringFrequency,
   PlanConfig,
   PlanId,
@@ -2474,6 +2477,110 @@ app.patch('/api/admin/contacts/:id', requireAuth, requirePlatformAdmin, async (r
 });
 
 registerOneTimeScanRoutes(app);
+
+// ---------- DEEP AUDIT ROUTES (RULES, RLS & DEPENDENCIES) ----------
+
+app.get('/api/deep-audits', requireAuth, (req: AuthenticatedRequest, res) => {
+  const state = loadState();
+  const audits = state.deepAudits
+    .filter((a) => a.agencyId === req.auth!.agency.id)
+    .slice(0, 50);
+  res.json({ audits });
+});
+
+app.post('/api/deep-audits/analyze', requireAuth, rateLimit('deep_audit_analyze', 25, 10 * 60 * 1000), async (req: AuthenticatedRequest, res) => {
+  try {
+    const { kind, targetLabel, content } = req.body || {};
+    const validKinds: DeepAuditKind[] = ['firestore_rules', 'supabase_rls', 'package_json'];
+    if (!validKinds.includes(kind)) {
+      return res.status(400).json({ error: 'Invalid audit type. Choose Firestore rules, Supabase RLS SQL, or package.json.' });
+    }
+    if (!content || typeof content !== 'string' || content.trim().length < 10) {
+      return res.status(400).json({ error: 'Please paste or upload file content to audit (minimum 10 characters).' });
+    }
+    if (content.length > 200_000) {
+      return res.status(400).json({ error: 'Submitted content exceeds the 200 KB analysis limit.' });
+    }
+
+    const defaultLabelMap: Record<DeepAuditKind, string> = {
+      firestore_rules: 'firestore.rules',
+      supabase_rls: 'supabase-rls.sql',
+      package_json: 'package.json',
+    };
+    const label =
+      typeof targetLabel === 'string' && targetLabel.trim().length >= 2
+        ? targetLabel.trim().slice(0, 100)
+        : defaultLabelMap[kind as DeepAuditKind];
+
+    const result = await runDeepAuditAnalysis(kind, content);
+    const state = loadState();
+    const { user, agency } = req.auth!;
+
+    const audit: DeepAuditRecord = {
+      id: generateId('dau'),
+      agencyId: agency.id,
+      createdByUserId: user.id,
+      createdByName: user.name,
+      kind,
+      targetLabel: label,
+      posture: result.posture,
+      summary: result.summary,
+      findings: result.findings,
+      passedNotes: result.passedNotes,
+      dependencyStats: result.dependencyStats,
+      createdAt: new Date().toISOString(),
+    };
+
+    state.deepAudits.unshift(audit);
+    if (state.deepAudits.length > 300) {
+      state.deepAudits = state.deepAudits.slice(0, 300);
+    }
+
+    addAuditLog(state, {
+      agencyId: agency.id,
+      actorUserId: user.id,
+      actorName: user.name,
+      action: 'deep_audit.executed',
+      target: `${label} (${kind})`,
+      details: `Completed Deep Audit: posture ${audit.posture}, ${audit.findings.length} finding(s).`,
+    });
+
+    await saveState();
+    res.status(201).json({ audit });
+  } catch (err: any) {
+    if (err?.message && /Invalid JSON|No dependencies|package\.json/i.test(err.message)) {
+      return res.status(400).json({ error: err.message });
+    }
+    console.error('Deep audit error:', err);
+    res.status(500).json({ error: 'Unable to run deep audit analysis.' });
+  }
+});
+
+app.delete('/api/deep-audits/:id', requireAuth, requireRole(['Owner', 'Admin']), async (req: AuthenticatedRequest, res) => {
+  try {
+    const state = loadState();
+    const { user, agency } = req.auth!;
+    const idx = state.deepAudits.findIndex(
+      (a) => a.id === req.params.id && a.agencyId === agency.id
+    );
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Deep audit record not found.' });
+    }
+    const [removed] = state.deepAudits.splice(idx, 1);
+    addAuditLog(state, {
+      agencyId: agency.id,
+      actorUserId: user.id,
+      actorName: user.name,
+      action: 'deep_audit.deleted',
+      target: removed.targetLabel,
+      details: `Removed deep audit record ${removed.id}.`,
+    });
+    await saveState();
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Unable to delete deep audit record.' });
+  }
+});
 
 // ---------- BACKGROUND SCHEDULED MONITOR WORKER & SERVER STARTUP ----------
 

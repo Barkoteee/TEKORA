@@ -12,6 +12,7 @@ import {
   Company,
   ContactSubmission,
   Customer,
+  DeepAuditRecord,
   EmailOutboxEntry,
   Finding,
   NotificationItem,
@@ -46,6 +47,7 @@ export interface DatabaseState {
   contactSubmissions: ContactSubmission[];
   oneTimeScans: OneTimeScan[];
   oneTimeScanOrders: OneTimeScanOrder[];
+  deepAudits: DeepAuditRecord[];
 }
 
 const COLLECTION_KEYS: (keyof DatabaseState)[] = [
@@ -69,6 +71,7 @@ const COLLECTION_KEYS: (keyof DatabaseState)[] = [
   'contactSubmissions',
   'oneTimeScans',
   'oneTimeScanOrders',
+  'deepAudits',
 ];
 
 const SUPABASE_TABLE = 'tekora_collections';
@@ -97,6 +100,7 @@ function createInitialState(): DatabaseState {
     contactSubmissions: [],
     oneTimeScans: [],
     oneTimeScanOrders: [],
+    deepAudits: [],
   };
 }
 
@@ -273,6 +277,7 @@ function normalizeState(parsed: Partial<DatabaseState>): { state: DatabaseState;
     contactSubmissions: Array.isArray(parsed.contactSubmissions) ? parsed.contactSubmissions : [],
     oneTimeScans: Array.isArray(parsed.oneTimeScans) ? parsed.oneTimeScans : [],
     oneTimeScanOrders: Array.isArray(parsed.oneTimeScanOrders) ? parsed.oneTimeScanOrders : [],
+    deepAudits: Array.isArray(parsed.deepAudits) ? parsed.deepAudits : [],
   };
 
   return { state, needsPlanUpgrade: !hasCurrentEtbPlans };
