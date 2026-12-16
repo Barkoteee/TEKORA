@@ -23,6 +23,7 @@ import {
   AssessmentRequestPage,
   ContactPage,
 } from './pages/public/AssessmentAndContactPages.tsx';
+import { TermsPage } from './pages/public/TermsPage.tsx';
 import { AuthPages } from './pages/public/AuthPages.tsx';
 import { AppSection, DashboardShell } from './pages/app/DashboardShell.tsx';
 import { DashboardData, OverviewPage } from './pages/app/OverviewPage.tsx';
@@ -275,6 +276,8 @@ function TekoraRouter() {
         <AboutPage navigate={navigate} />
       ) : pathname === '/contact' ? (
         <ContactPage navigate={navigate} />
+      ) : pathname === '/terms' || pathname === '/authorization-policy' ? (
+        <TermsPage navigate={navigate} />
       ) : pathname === '/request-assessment' ? (
         <AssessmentRequestPage navigate={navigate} />
       ) : pathname === '/security-scan' ? (

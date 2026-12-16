@@ -13,6 +13,9 @@ export type PublicRoute =
   | '/resources'
   | '/about'
   | '/contact'
+  | '/terms'
+  | '/authorization-policy'
+  | '/security-scan'
   | '/request-assessment'
   | '/login'
   | '/register'
@@ -293,9 +296,28 @@ export function PublicLayout({ currentPath, navigate, children }: PublicLayoutPr
               </ul>
             </div>
 
-            <div className="col-span-2 md:col-span-3 space-y-2 md:space-y-3">
-              <h4 className="text-xs font-semibold text-white">Responsible Assessments</h4>
-              <p className="text-sm leading-relaxed">
+            <div className="col-span-2 md:col-span-3 space-y-2.5 md:space-y-3">
+              <h4 className="text-xs font-semibold text-white">Addis Ababa Desk</h4>
+              <div className="space-y-1.5 text-sm leading-relaxed">
+                <p>Addis Ababa, Ethiopia</p>
+                <p>
+                  <a
+                    href="tel:+251941583795"
+                    className="font-mono text-xs text-[#D1D5DB] hover:text-white tabular-nums"
+                  >
+                    +251 94 158 3795
+                  </a>
+                </p>
+                <p>
+                  <a
+                    href="mailto:barkotteketel943@gmail.com"
+                    className="font-mono text-xs text-[#D1D5DB] hover:text-white"
+                  >
+                    barkotteketel943@gmail.com
+                  </a>
+                </p>
+              </div>
+              <p className="text-xs text-[#737882] leading-relaxed">
                 Websites are only inspected after TEKORA confirms domain ownership or written
                 authorization from the owner.
               </p>
@@ -306,7 +328,7 @@ export function PublicLayout({ currentPath, navigate, children }: PublicLayoutPr
             <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <button
                 type="button"
-                onClick={() => handleNav('/about')}
+                onClick={() => handleNav('/authorization-policy')}
                 className="inline-flex items-center gap-1.5 text-[#D1D5DB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-[#F47B20]" />
@@ -322,7 +344,7 @@ export function PublicLayout({ currentPath, navigate, children }: PublicLayoutPr
               </button>
               <button
                 type="button"
-                onClick={() => handleNav('/resources')}
+                onClick={() => handleNav('/terms')}
                 className="inline-flex items-center gap-1.5 text-[#D1D5DB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Lock className="w-3.5 h-3.5 text-[#F47B20]" />
@@ -347,14 +369,14 @@ export function PublicLayout({ currentPath, navigate, children }: PublicLayoutPr
               </button>
               <button
                 type="button"
-                onClick={() => handleNav('/resources')}
+                onClick={() => handleNav('/terms')}
                 className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Security Guide
+                Terms of Service
               </button>
               <button
                 type="button"
-                onClick={() => handleNav('/about')}
+                onClick={() => handleNav('/authorization-policy')}
                 className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Authorization Policy

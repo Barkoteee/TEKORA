@@ -896,20 +896,38 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                   </h3>
                   <p className="mt-1 text-xs text-[#777777]">
                     TEKORA only inspects websites when domain ownership or explicit owner
-                    authorization has been confirmed.
+                    authorization has been confirmed and logged.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-[10px] bg-white border border-[#EAEAEA] text-xs space-y-1.5">
-                  <p>
-                    <span className="text-[#777777]">Target Website: </span>
-                    <span className="font-mono font-semibold text-[#202124]">
-                      {draft.websiteUrl}
-                    </span>
-                  </p>
-                  <p>
-                    <span className="text-[#777777]">Organization: </span>
-                    <span className="font-medium text-[#202124]">{draft.businessName}</span>
+                <div className="p-4 rounded-[10px] bg-white border border-[#EAEAEA] text-xs space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <p>
+                      <span className="text-[#777777]">Target Website: </span>
+                      <span className="font-mono font-semibold text-[#202124]">
+                        {draft.websiteUrl}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[#777777]">Package: </span>
+                      <span className="font-semibold text-[#202124]">
+                        {selectedTier === 'deep_audit'
+                          ? `Full Deep Audit (${selectedPriceEtb.toLocaleString()} ETB)`
+                          : `External Surface Scan (${selectedPriceEtb.toLocaleString()} ETB)`}
+                      </span>
+                    </p>
+                    <p>
+                      <span className="text-[#777777]">Organization: </span>
+                      <span className="font-medium text-[#202124]">{draft.businessName}</span>
+                    </p>
+                    <p>
+                      <span className="text-[#777777]">Authorized Contact: </span>
+                      <span className="font-mono text-[#202124]">{draft.contactEmail}</span>
+                    </p>
+                  </div>
+                  <p className="pt-2 border-t border-[#F1F1F1] text-[11px] text-[#555555]">
+                    Consent record includes target domain, package scope, account identity, and
+                    confirmation timestamp prior to passive execution.
                   </p>
                 </div>
 
@@ -923,8 +941,20 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                     className="mt-1 accent-[#F47B20]"
                   />
                   <span className="text-sm text-[#202124] leading-relaxed font-medium">
-                    I confirm that I own this website or have explicit authorization from its owner
-                    to request this security assessment.
+                    I confirm that I own this website or have explicit written authorization from
+                    its owner to request this non-intrusive security assessment, and I accept the{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        navigate('/terms');
+                      }}
+                      className="text-[#DD6412] font-semibold hover:underline cursor-pointer"
+                    >
+                      TEKORA Terms of Service &amp; Authorization Policy
+                    </button>
+                    .
                   </span>
                 </label>
 
@@ -932,14 +962,14 @@ export function SecurityScanPage({ navigate }: SecurityScanPageProps) {
                   <button
                     type="button"
                     onClick={() => setDraft({ ...draft, step: 1 })}
-                    className="px-4 py-2.5 rounded-[10px] border border-[#EAEAEA] bg-white text-xs font-medium text-[#555555] cursor-pointer"
+                    className="px-4 py-2.5 rounded-[10px] border border-[#EAEAEA] bg-white text-xs font-medium text-[#555555] whitespace-nowrap cursor-pointer"
                   >
                     Back
                   </button>
                   <button
                     type="submit"
                     disabled={!draft.authorizationConfirmed}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] disabled:opacity-50 text-white text-sm font-semibold cursor-pointer"
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-[10px] bg-[#F47B20] hover:bg-[#DD6412] disabled:opacity-50 text-white text-sm font-semibold whitespace-nowrap cursor-pointer"
                   >
                     <span>Continue</span>
                     <ArrowRight className="w-4 h-4" />
